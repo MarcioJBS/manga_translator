@@ -1,0 +1,168 @@
+// Guia Downloads: o que está baixando agora, os últimos baixados, o "+" para colar um link
+// e, ao clicar numa obra, o progresso capítulo por capítulo. Atualiza sozinha a cada 2 s.
+import { api, esc, haQuanto, urlImagem } from "./dados.js";
+
+const INTERVALO_MS = 2000;
+const EM_ANDAMENTO = ["iniciando", "baixando", "traduzindo"];
+const ROTULO = {
+  iniciando: "Iniciando…", baixando: "Baixando", traduzindo: "Traduzindo",
+  concluido: "Concluído", erro: "Com erros", interrompido: "Interrompido",
+};
+const CLASSE = { concluido: "pronto", erro: "nada", interrompido: "nada" };
+
+const pct = (fracao) => Math.round(Math.min(Math.max(fracao, 0), 1) * 100);
+const selo = (estado) => `<span class="selo ${CLASSE[estado] || "parcial"}">${ROTULO[estado] || esc(estado)}</span>`;
+const capaHtml = (d) => d.capa ? `<img src="${esc(urlImagem(d.capa))}" alt="">` : `<div class="sem-capa"></div>`;
+
+function resumoLinha(d) {
+  return d.estado === "traduzindo"
+    ? `${d.traduzidas}/${d.originais} páginas traduzidas`
+    : `${d.capitulos_ok}/${d.capitulos_total} capítulos`;
+}
+
+function linha(d) {
+  const andando = EM_ANDAMENTO.includes(d.estado);
+  return `<a class="linha" href="#/downloads/${encodeURIComponent(d.id)}">${capaHtml(d)}
+    <div class="meio">
+      <div class="titulo">${esc(d.titulo)}</div>
+      <div class="sub">${resumoLinha(d)}${d.erro ? ` · ${esc(d.erro)}` : ""}</div>
+      ${andando ? `<div class="barra grossa"><i style="width:${pct(d.progresso)}%"></i></div>` : ""}
+    </div>
+    <div class="lado">${selo(d.estado)}
+      <span class="quando">${d.terminou ? haQuanto(d.terminou * 1000) : ""}</span></div>
+  </a>`;
+}
+
+function listas(d) {
+  const grupo = (itens, vazio) => itens.length
+    ? `<div class="linhas">${itens.map(linha).join("")}</div>` : `<p class="vazio">${vazio}</p>`;
+  return `<h2 class="secao">Em andamento</h2>
+    ${grupo(d.andamento, "Nada sendo baixado agora. Use o <b>+</b> para colar um link do MangaDex.")}
+    <h2 class="secao">Últimos baixados</h2>
+    ${grupo(d.recentes, "Nenhum download terminou ainda.")}`;
+}
+
+// Repinta `alvo` a cada INTERVALO_MS e para sozinho quando a tela sai do ar.
+function atualizarSozinho(alvo, buscar, desenhar) {
+  const relogio = setInterval(async () => {
+    if (!alvo.isConnected) return clearInterval(relogio);
+    try {
+      alvo.innerHTML = desenhar(await buscar());
+    } catch (erro) {
+      console.error(erro);   // servidor fora por um instante: tenta de novo no próximo ciclo
+    }
+  }, INTERVALO_MS);
+}
+
+export async function telaDownloads() {
+  const dados = await api.downloads();
+  return `<div class="titulo-tela">
+      <h2 class="secao">Downloads</h2>
+      <button class="botao primario" id="novo-download" title="Baixar um mangá do MangaDex">+</button>
+    </div>
+    <div id="lista-downloads">${listas(dados)}</div>
+    <dialog id="janela-download">
+      <form method="dialog" id="form-download">
+        <h3>Baixar do MangaDex</h3>
+        <label class="campo-rotulo" for="link-download">Cole o link da obra</label>
+        <input class="campo" id="link-download" type="text" autocomplete="off"
+          placeholder="https://mangadex.org/title/…" required>
+        <label class="opcao"><input type="radio" name="modo" value="pt-br" checked>
+          Só os capítulos que já estão em português (pt-br)</label>
+        <label class="opcao"><input type="radio" name="modo" value="traduzir">
+          Baixar em inglês e traduzir com o Gemini (gasta a cota)</label>
+        <p class="aviso-janela" id="aviso-download" role="alert"></p>
+        <div class="acoes-janela">
+          <button type="button" class="botao contorno" id="cancelar-download">Cancelar</button>
+          <button type="submit" class="botao primario" id="enviar-download">Baixar</button>
+        </div>
+      </form>
+    </dialog>`;
+}
+
+export function ligarDownloads(raiz) {
+  atualizarSozinho(raiz.querySelector("#lista-downloads"), () => api.downloads(), listas);
+  const janela = raiz.querySelector("#janela-download");
+  const campo = raiz.querySelector("#link-download");
+  const aviso = raiz.querySelector("#aviso-download");
+  const enviar = raiz.querySelector("#enviar-download");
+  raiz.querySelector("#novo-download").addEventListener("click", () => {
+    raiz.querySelector("#form-download").reset();
+    aviso.textContent = "";
+    janela.showModal();
+    campo.focus();
+  });
+  raiz.querySelector("#cancelar-download").addEventListener("click", () => janela.close());
+  raiz.querySelector("#form-download").addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    enviar.disabled = true;
+    aviso.textContent = "Conferindo a obra no MangaDex…";
+    try {
+      const modo = raiz.querySelector("input[name=modo]:checked").value;
+      const resposta = await api.novoDownload(campo.value, modo);
+      if (resposta.ok && resposta.id) {
+        janela.close();
+        location.hash = `#/downloads/${resposta.id}`;
+      } else {
+        aviso.textContent = resposta.mensagem || "Não deu para começar esse download.";
+      }
+    } catch (erro) {
+      console.error(erro);
+      aviso.textContent = "O Tobi Manga's não respondeu. Ele ainda está aberto?";
+    } finally {
+      enviar.disabled = false;
+    }
+  });
+}
+
+// ---------- progresso de uma obra ----------
+function linhaCapitulo(c, traduz) {
+  let fracao = 0;
+  let texto = "Na fila";
+  if (c.estado === "baixando") {
+    fracao = c.paginas ? c.feitas / c.paginas : 0;
+    texto = `Baixando ${c.feitas}/${c.paginas} páginas`;
+  } else if (c.estado === "ok") {
+    fracao = 1;
+    texto = `${c.paginas} páginas`;
+    if (traduz) {
+      fracao = c.originais ? c.traduzidas / c.originais : 0;
+      texto = `${c.traduzidas}/${c.originais} traduzidas`;
+    }
+  } else if (c.estado === "erro") {
+    texto = "Falhou";
+  }
+  const classe = c.estado === "erro" ? "erro" : c.estado === "ok" && fracao >= 1 ? "feito" : "";
+  return `<div class="cap-down ${classe}">
+    <span class="nome">${esc(c.nome)}</span>
+    <div class="barra"><i style="width:${pct(fracao)}%"></i></div>
+    <span class="sub">${texto}</span>
+  </div>`;
+}
+
+function detalhe(d) {
+  const andando = EM_ANDAMENTO.includes(d.estado);
+  const traduz = d.modo === "traduzir";
+  const abrir = d.pasta && d.capitulos_ok > 0
+    ? `<a class="botao contorno mini" href="#/manga/${encodeURIComponent(d.pasta)}">Abrir no Tobi Manga's</a>` : "";
+  return `<div class="linha topo-download">${capaHtml(d)}
+      <div class="meio">
+        <div class="titulo">${esc(d.titulo)}</div>
+        <div class="sub">${resumoLinha(d)} · ${pct(d.progresso)}%${d.erro ? ` · ${esc(d.erro)}` : ""}</div>
+        <div class="barra grossa"><i style="width:${pct(andando ? d.progresso : 1)}%"></i></div>
+      </div>
+      <div class="lado">${selo(d.estado)}${abrir}</div>
+    </div>
+    <h2 class="secao">Capítulos <span class="contagem">${d.capitulos.length}</span></h2>
+    <div class="caps-down">${d.capitulos.map((c) => linhaCapitulo(c, traduz)).join("")}</div>`;
+}
+
+export async function telaDownload(id) {
+  const dados = await api.download(id);
+  return `<p><a class="botao contorno mini" href="#/downloads">← Downloads</a></p>
+    <div id="detalhe-download">${detalhe(dados)}</div>`;
+}
+
+export function ligarDownload(raiz, id) {
+  atualizarSozinho(raiz.querySelector("#detalhe-download"), () => api.download(id), detalhe);
+}

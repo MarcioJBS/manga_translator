@@ -22,7 +22,8 @@ import requests
 
 from config_app import CONFIG
 from mangadex_dl import API_BASE, API_TIMEOUT, MangaDexDownloader
-from mangadex_info import salvar_info
+from mangadex_info import buscar_info, salvar_info
+import progresso
 
 IMAGENS = (".jpg", ".jpeg", ".png", ".webp")
 IDIOMA = "en"
@@ -58,14 +59,15 @@ def listar_capitulos(sessao: requests.Session, manga_id: str,
 
 
 def baixar_capitulo(dl: MangaDexDownloader, manga_id: str, cap_id: str,
-                    ja_em_portugues: bool = False) -> Path:
-    """Baixa um capítulo e devolve a pasta dele."""
+                    ja_em_portugues: bool = False, ao_baixar=None) -> Path:
+    """Baixa um capítulo e devolve a pasta dele. ao_baixar(pasta, feitas, total) a cada página."""
     info = dl.get_chapter_info(cap_id)
     pasta = dl.chapter_dir(info)
     salvar_info(dl.session, manga_id, pasta.parent)   # capa e descrição para o leitor
     originais = pasta / "originais"
-    for _ in dl.iter_pages(cap_id, data_saver=False, originais_dir=originais):
-        pass
+    for feitas, total, _ in dl.iter_pages(cap_id, data_saver=False, originais_dir=originais):
+        if ao_baixar:
+            ao_baixar(pasta, feitas, total)
     todas = sorted(p for p in originais.iterdir() if p.suffix.lower() in IMAGENS)
     if ja_em_portugues:
         destino = pasta / CONFIG.translated_subdir
@@ -101,15 +103,35 @@ def main() -> None:
     dl = MangaDexDownloader()
     capitulos = [c for c in listar_capitulos(dl.session, manga_id, idioma) if c[0] >= inicio]
     log.info("%d capítulo(s) na fila: %s", len(capitulos), ", ".join(f"{n:g}" for n, _ in capitulos))
+    try:
+        titulo = buscar_info(dl.session, manga_id)["titulo"] or manga_id
+    except Exception:  # sem título a guia Downloads mostra o id
+        titulo = manga_id
+    andamento = progresso.Andamento(progresso.novo(manga_id, titulo, idioma, traduzir))
+    andamento.definir_capitulos([n for n, _ in capitulos])
     pasta_manga: Path | None = None
+    falhas = 0
     for numero, cap_id in capitulos:
+        andamento.capitulo(numero, estado="baixando")
+
+        def ao_baixar(pasta: Path, feitas: int, total: int, numero: float = numero) -> None:
+            andamento.pasta(pasta.parent.name)
+            andamento.capitulo(numero, nome=pasta.name, paginas=total, feitas=feitas)
+
         try:
-            pasta_manga = baixar_capitulo(dl, manga_id, cap_id, ja_em_portugues).parent
+            pasta_manga = baixar_capitulo(dl, manga_id, cap_id, ja_em_portugues, ao_baixar).parent
+            andamento.capitulo(numero, estado="ok")
         except Exception as e:  # capítulo com problema não para a fila
+            falhas += 1
             log.error("CAPITULO %g não baixado: %r", numero, e)
+            andamento.capitulo(numero, estado="erro")
     log.info("SERIE BAIXADA")
     if traduzir and not ja_em_portugues and pasta_manga is not None:
-        sys.exit(chamar_tradutor(pasta_manga))
+        andamento.etapa("traduzindo")
+        codigo = chamar_tradutor(pasta_manga)
+        andamento.terminar("" if codigo == 0 else f"O tradutor terminou com erro ({codigo}).")
+        sys.exit(codigo)
+    andamento.terminar(f"{falhas} capítulo(s) não baixado(s)." if falhas else "")
 
 
 if __name__ == "__main__":

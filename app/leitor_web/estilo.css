@@ -231,3 +231,33 @@ h2.secao::before { content: ""; width: 4px; height: 18px; background: var(--mage
 .emblema .sub { font-size: 12px; color: var(--apagado); }
 .emblema .sub.ok { color: var(--verde); }
 .emblema .barra { margin: 6px 0 2px; }
+
+/* ---------- guia Downloads ---------- */
+.titulo-tela { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.titulo-tela .botao.primario { font-size: 22px; line-height: 1; padding: 6px 16px; }
+.linha .lado { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+.linha .sem-capa { width: 54px; height: 76px; border-radius: 5px; background: var(--superficie);
+  border: 1px solid var(--borda-2); flex: none; }
+.linha .barra.grossa { margin-top: 8px; }
+.topo-download { margin-bottom: 4px; }
+.contagem { font-size: 13px; color: var(--apagado); font-weight: 400; }
+.caps-down { display: flex; flex-direction: column; gap: 6px; }
+.cap-down { display: grid; grid-template-columns: 90px 1fr 190px; align-items: center; gap: 14px;
+  background: var(--painel); border: 1px solid var(--borda-2); border-radius: var(--raio); padding: 10px 14px; }
+.cap-down .nome { font-weight: 600; }
+.cap-down .sub { font-size: 13px; color: var(--apagado); text-align: right; }
+.cap-down.feito .sub { color: var(--verde); }
+.cap-down.erro { border-color: var(--magenta); }
+.cap-down.erro .sub { color: var(--magenta); }
+dialog { background: var(--painel); color: var(--texto); border: 1px solid var(--borda);
+  border-radius: 12px; padding: 22px 24px; width: min(520px, 92vw);
+  box-shadow: 0 0 40px rgba(255, 43, 214, .12); }
+dialog::backdrop { background: rgba(5, 8, 24, .75); }
+dialog h3 { margin: 0 0 14px; color: #fff; }
+.campo-rotulo { display: block; font-size: 13px; color: var(--apagado); margin-bottom: 6px; }
+.campo { width: 100%; background: var(--superficie); color: var(--texto); border: 1px solid var(--borda);
+  border-radius: var(--raio); padding: 10px 12px; margin-bottom: 14px; }
+.campo:focus { outline: none; border-color: var(--ciano); }
+.opcao { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; cursor: pointer; }
+.aviso-janela { min-height: 20px; margin: 10px 0 0; color: var(--magenta); font-size: 13px; }
+.acoes-janela { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }

@@ -21,8 +21,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-import requests
 
+import fila_downloads as filas
 import memoria_mangadex as memoria
 from mangadex_conta import ContaMangaDex, ErroConta
 from mangadex_dl import API_BASE, API_TIMEOUT
@@ -43,14 +43,11 @@ _NAVEGADORES_APP = (
     r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
 )
 
-LOGS = RAIZ / "logs"
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
-CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 
 log = logging.getLogger("leitor")
 CONTA = ContaMangaDex()
-FILAS: dict[str, subprocess.Popen] = {}   # mangadex_id -> fila aberta por este leitor
 
 
 def _numero(cap: Path) -> float:
@@ -180,40 +177,8 @@ def seguidos_do_mangadex(atualizar: bool) -> dict:
         return {"configurado": False, "mangas": []}
     locais = locais_por_mangadex()
     return {"configurado": CONTA.configurada(), "erro": erro, "mangas": [
-        {**m, "local": locais.get(m["mangadex_id"]), "na_fila": na_fila(m["mangadex_id"])}
+        {**m, "local": locais.get(m["mangadex_id"]), "na_fila": filas.na_fila(m["mangadex_id"])}
         for m in mangas]}
-
-
-def na_fila(manga_id: str) -> bool:
-    proc = FILAS.get(manga_id)
-    return proc is not None and proc.poll() is None
-
-
-def tem_em_portugues(manga_id: str) -> bool:
-    """Se o MangaDex já tem capítulos em pt-br, baixa esses em vez de traduzir."""
-    resp = CONTA.sessao.get(f"{API_BASE}/manga/{manga_id}/feed", timeout=API_TIMEOUT, params={
-        "translatedLanguage[]": ["pt-br"], "contentRating[]": CLASSIFICACOES, "limit": 1})
-    resp.raise_for_status()
-    return int(resp.json().get("total", 0)) > 0
-
-
-def iniciar_fila(manga_id: str) -> dict:
-    if na_fila(manga_id):
-        return {"ok": True, "mensagem": "Esse mangá já está na fila."}
-    try:
-        pt = tem_em_portugues(manga_id)
-    except requests.RequestException as e:
-        return {"ok": False, "mensagem": f"Sem conexão com o MangaDex: {e}"}
-    LOGS.mkdir(exist_ok=True)
-    args = [sys.executable, "-u", str(RAIZ / "baixar_serie.py"), manga_id]
-    args += ["--idioma", "pt-br"] if pt else ["--traduzir"]
-    saida = open(LOGS / f"fila_{manga_id[:8]}.log", "a", encoding="utf-8")
-    FILAS[manga_id] = subprocess.Popen(args, cwd=RAIZ, stdout=saida, stderr=subprocess.STDOUT,
-                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    saida.close()   # o processo filho já tem a própria cópia do arquivo
-    log.info("Fila iniciada para %s (%s)", manga_id, "pt-br do MangaDex" if pt else "tradução")
-    return {"ok": True, "mensagem": "Baixando os capítulos em português do MangaDex." if pt
-            else "Baixando e traduzindo. Os capítulos aparecem no leitor conforme ficam prontos."}
 
 
 class Leitor(SimpleHTTPRequestHandler):
@@ -249,6 +214,13 @@ class Leitor(SimpleHTTPRequestHandler):
                 if capa is None or not capa.is_file():
                     return self.send_error(HTTPStatus.NOT_FOUND)
                 return self._arquivo(capa)
+            if rota == "/api/downloads":
+                return self._json(filas.listar())
+            if rota.startswith("/api/downloads/"):
+                dados = filas.detalhe(rota[len("/api/downloads/"):]) if _UUID.match(rota[len("/api/downloads/"):]) else None
+                if dados is None:
+                    return self.send_error(HTTPStatus.NOT_FOUND, "Download nao encontrado")
+                return self._json(dados)
             if rota == "/api/mangadex/seguidos":
                 atualizar = parse_qs(urlparse(self.path).query).get("atualizar") == ["1"]
                 return self._json(seguidos_do_mangadex(atualizar))
@@ -259,18 +231,23 @@ class Leitor(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         rota = urlparse(self.path).path
-        if rota != "/api/mangadex/baixar":
+        if rota not in ("/api/mangadex/baixar", "/api/downloads"):
             return self.send_error(HTTPStatus.NOT_FOUND)
         if self.headers.get(CABECALHO_APP) != "1":
             return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
         try:
-            tamanho = min(int(self.headers.get("Content-Length", 0)), 1024)
-            manga_id = json.loads(self.rfile.read(tamanho) or b"{}").get("id", "")
-        except (ValueError, AttributeError):
-            manga_id = ""
+            tamanho = min(int(self.headers.get("Content-Length", 0)), 2048)
+            corpo = json.loads(self.rfile.read(tamanho) or b"{}")
+        except ValueError:
+            corpo = {}
+        if not isinstance(corpo, dict):
+            corpo = {}
+        # /api/downloads recebe o link colado na janela; /api/mangadex/baixar recebe só o id
+        manga_id = filas.id_do_link(str(corpo.get("link", ""))) if rota == "/api/downloads" else corpo.get("id", "")
         if not isinstance(manga_id, str) or not _UUID.match(manga_id):
-            return self.send_error(HTTPStatus.BAD_REQUEST, "id invalido")
-        return self._json(iniciar_fila(manga_id))
+            return self._json({"ok": False, "mensagem": "Não achei um link de obra do MangaDex nesse texto."})
+        modo = corpo.get("modo", "auto") if rota == "/api/downloads" else "auto"
+        return self._json(filas.iniciar(manga_id, modo if isinstance(modo, str) else "auto"))
 
     def _json(self, dados) -> None:
         corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")

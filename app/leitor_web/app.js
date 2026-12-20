@@ -4,6 +4,7 @@ import { abrirLeitor, fecharLeitor } from "./ler.js";
 import { ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
 import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
+import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
 
 const conteudo = document.getElementById("conteudo");
 const busca = document.getElementById("busca");
@@ -44,6 +45,14 @@ async function mostrar() {
       };
       conteudo.innerHTML = `<p class="vazio">Buscando seus mangás no MangaDex…</p>`;
       await desenhar();
+    } else if (nome === "downloads") {
+      if (args[0]) {
+        conteudo.innerHTML = await telaDownload(args[0]);
+        ligarDownload(conteudo, args[0]);
+      } else {
+        conteudo.innerHTML = await telaDownloads();
+        ligarDownloads(conteudo);
+      }
     } else if (nome === "conquistas") {
       conteudo.innerHTML = await telaConquistas();
     } else if (nome === "historico") {
