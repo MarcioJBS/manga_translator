@@ -16,6 +16,9 @@ import json
 import re
 import shutil
 import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -24,6 +27,8 @@ import progresso
 
 BIBLIOTECA = Path(__file__).resolve().parent.parent / "capitulos_baixados"
 EXTENSOES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
+PARALELO = 4              # imagens baixadas ao mesmo tempo dentro de um capítulo
+PAUSA_CDN = 0.1           # intervalo entre pedidos a um CDN de terceiros (i0.wp.com, por exemplo)
 _PROIBIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -86,6 +91,33 @@ def nome_do_capitulo(cap: Capitulo) -> str:
     return f"{prefixo}Cap {cap.numero:g}" if cap.numero is not None else nome_de_pasta(cap.nome)
 
 
+class Cadencia:
+    """Garante um intervalo mínimo entre o início de dois pedidos, mesmo vindos de várias threads."""
+
+    def __init__(self, intervalo: float):
+        self._intervalo = intervalo
+        self._trava = threading.Lock()
+        self._proximo = 0.0
+
+    def esperar(self) -> None:
+        with self._trava:
+            agora = time.monotonic()
+            espera = self._proximo - agora
+            self._proximo = max(agora, self._proximo) + self._intervalo
+        if espera > 0:
+            time.sleep(espera)
+
+
+def _cadencia_das_imagens(host: Host) -> Cadencia:
+    """Imagens do próprio site seguem o limite dele; as de CDN de outro domínio, só uma pausa curta."""
+    return Cadencia(host.intervalo)
+
+
+def _do_site(host: Host, url: str) -> bool:
+    dominio = urlparse(host.url).netloc.removeprefix("www.")
+    return urlparse(urljoin(host.url + "/", url)).netloc.endswith(dominio)
+
+
 def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None) -> str:
     """Baixa um capítulo. ao_baixar(feitas, total) é chamado a cada página."""
     nome = nome_do_capitulo(cap)
@@ -101,11 +133,24 @@ def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None)
         raise ErroHost("capítulo sem páginas")
     originais.mkdir(parents=True, exist_ok=True)
     traduzidas.mkdir(parents=True, exist_ok=True)
-    for i, url in enumerate(urls, 1):
+    do_site, de_cdn = _cadencia_das_imagens(host), Cadencia(PAUSA_CDN)
+
+    def uma_pagina(i: int, url: str) -> None:
+        (do_site if _do_site(host, url) else de_cdn).esperar()
         arquivo = baixar_imagem(host, url, originais / f"{i:03d}")
         shutil.copy2(arquivo, traduzidas / arquivo.name)
-        if ao_baixar:
-            ao_baixar(i, len(urls))
+
+    with ThreadPoolExecutor(max_workers=PARALELO) as pool:
+        futuros = [pool.submit(uma_pagina, i, url) for i, url in enumerate(urls, 1)]
+        try:
+            for i, futuro in enumerate(futuros, 1):
+                futuro.result()   # se uma página falhou, o erro sobe aqui e o capítulo conta como falha
+                if ao_baixar:
+                    ao_baixar(i, len(urls))
+        except BaseException:
+            for futuro in futuros:
+                futuro.cancel()
+            raise
     return f"{nome}: {len(urls)} páginas"
 
 

@@ -4,6 +4,7 @@ import os
 import re
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from config_app import CONFIG
 API_BASE = "https://api.mangadex.org"
 API_TIMEOUT = 15
 IMG_TIMEOUT = 30
+PARALELO = 4   # imagens baixadas ao mesmo tempo dentro de um capítulo
 
 _CHAPTER_URL_RE = re.compile(r"chapter/([a-f0-9\-]{36})")
 _CHAPTER_ID_RE = re.compile(r"^[a-f0-9\-]{36}$")
@@ -135,7 +137,7 @@ class MangaDexDownloader:
 
     def iter_pages(self, chapter_id: str, data_saver: bool,
                    originais_dir: Path) -> Iterator[tuple[int, int, Path]]:
-        """Baixa as páginas uma a uma e devolve (índice, total, caminho)."""
+        """Baixa as páginas, PARALELO por vez, e devolve (índice, total, caminho) sempre em ordem."""
         data = self._fetch_server_info(chapter_id)
 
         chapter = data["chapter"]
@@ -149,9 +151,25 @@ class MangaDexDownloader:
         base_url, chapter_hash = data["baseUrl"], chapter["hash"]
         total = len(files)
 
-        for idx, filename in enumerate(files, start=1):
-            local = originais_dir / f"{idx:03d}{Path(filename).suffix}"
-            if not (local.exists() and local.stat().st_size > 0):
-                self._download(f"{base_url}/{folder}/{chapter_hash}/{filename}", local)
-                time.sleep(self.request_delay)
-            yield idx, total, local
+        with ThreadPoolExecutor(max_workers=PARALELO) as pool:
+            tarefas = []
+            for idx, filename in enumerate(files, start=1):
+                local = originais_dir / f"{idx:03d}{Path(filename).suffix}"
+                pronto = local.exists() and local.stat().st_size > 0
+                futuro = None if pronto else pool.submit(
+                    self._baixar_pagina, f"{base_url}/{folder}/{chapter_hash}/{filename}", local)
+                tarefas.append((idx, local, futuro))
+            try:
+                for idx, local, futuro in tarefas:
+                    if futuro is not None:
+                        futuro.result()   # se a página falhou, o erro sobe aqui
+                    yield idx, total, local
+            except BaseException:
+                for _, _, futuro in tarefas:
+                    if futuro is not None:
+                        futuro.cancel()
+                raise
+
+    def _baixar_pagina(self, img_url: str, dest: Path) -> None:
+        self._download(img_url, dest)
+        time.sleep(self.request_delay)

@@ -79,7 +79,10 @@ export async function telaDownloads() {
   const dados = await api.downloads();
   return `<div class="titulo-tela">
       <h2 class="secao">Downloads</h2>
-      <button class="botao primario" id="novo-download" title="Baixar um mangá do MangaDex">+</button>
+      <button class="botao primario" id="novo-download" title="Novo download" aria-label="Novo download">
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+          <path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+        </svg></button>
     </div>
     <div id="lista-downloads">${listas(dados)}</div>
     <dialog id="janela-download">
