@@ -53,6 +53,16 @@ export const api = {
     }
   },
   esquecer: () => cacheManga.clear(),
+  seguidos: (atualizar = false) => pedir(`/api/mangadex/seguidos${atualizar ? "?atualizar=1" : ""}`),
+  async baixar(id) {
+    const resposta = await fetch("/api/mangadex/baixar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tobi": "1" },
+      body: JSON.stringify({ id }),
+    });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    return resposta.json();
+  },
 };
 
 export function urlImagem(relativo) {

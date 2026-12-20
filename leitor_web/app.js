@@ -2,6 +2,7 @@
 import { api, esc } from "./dados.js";
 import { abrirLeitor, fecharLeitor } from "./ler.js";
 import { ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
+import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 
 const conteudo = document.getElementById("conteudo");
 const busca = document.getElementById("busca");
@@ -35,6 +36,13 @@ async function mostrar() {
       await desenhar();
     } else if (nome === "biblioteca") {
       conteudo.innerHTML = await telaBiblioteca(filtro);
+    } else if (nome === "mangadex") {
+      const desenhar = async (atualizar = false) => {
+        conteudo.innerHTML = await telaMangaDex(filtro, atualizar);
+        ligarMangaDex(conteudo, desenhar);
+      };
+      conteudo.innerHTML = `<p class="vazio">Buscando seus mangás no MangaDex…</p>`;
+      await desenhar();
     } else if (nome === "historico") {
       conteudo.innerHTML = await telaHistorico(filtro);
     } else {

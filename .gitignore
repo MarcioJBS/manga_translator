@@ -1,5 +1,6 @@
 # Chaves da API: nunca sobem
 gemini_keys.txt
+mangadex_conta.txt
 *.key
 .env
 
@@ -14,6 +15,7 @@ paginas_teste/
 teste_saida/
 traduzidas premium/
 *.log
+logs/
 
 # Editor e sistema
 .vscode/

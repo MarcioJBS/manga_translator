@@ -1,0 +1,7 @@
+# Copie este arquivo para mangadex_conta.txt e preencha. Ele NÃO sobe para o GitHub.
+# client_id e client_secret: mangadex.org/settings > API Clients > crie um Personal client
+# (pode ficar "pendente" até a equipe do MangaDex aprovar).
+usuario=
+senha=
+client_id=
+client_secret=

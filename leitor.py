@@ -19,7 +19,12 @@ import webbrowser
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
+
+import requests
+
+from mangadex_conta import ContaMangaDex, ErroConta
+from mangadex_dl import API_BASE, API_TIMEOUT
 
 RAIZ = Path(__file__).resolve().parent
 BIBLIOTECA = RAIZ / "capitulos_baixados"
@@ -37,7 +42,14 @@ _NAVEGADORES_APP = (
     r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
 )
 
+LOGS = RAIZ / "logs"
+_UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
+CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
+
 log = logging.getLogger("leitor")
+CONTA = ContaMangaDex()
+FILAS: dict[str, subprocess.Popen] = {}   # mangadex_id -> fila aberta por este leitor
 
 
 def _numero(cap: Path) -> float:
@@ -130,6 +142,64 @@ def manga_seguro(nome: str) -> Path | None:
     return alvo
 
 
+def locais_por_mangadex() -> dict[str, str]:
+    """mangadex_id -> pasta local, pelo info.json de cada mangá baixado."""
+    if not BIBLIOTECA.is_dir():
+        return {}
+    locais = {}
+    for manga in BIBLIOTECA.iterdir():
+        mid = _info(manga).get("mangadex_id") if manga.is_dir() else None
+        if mid:
+            locais[mid] = manga.name
+    return locais
+
+
+def seguidos_do_mangadex(atualizar: bool) -> dict:
+    if not CONTA.configurada():
+        return {"configurado": False, "mangas": []}
+    try:
+        mangas = CONTA.seguidos(atualizar)
+    except ErroConta as e:
+        return {"configurado": True, "erro": str(e), "mangas": []}
+    locais = locais_por_mangadex()
+    return {"configurado": True, "mangas": [
+        {**m, "local": locais.get(m["mangadex_id"]), "na_fila": na_fila(m["mangadex_id"])}
+        for m in mangas]}
+
+
+def na_fila(manga_id: str) -> bool:
+    proc = FILAS.get(manga_id)
+    return proc is not None and proc.poll() is None
+
+
+def tem_em_portugues(manga_id: str) -> bool:
+    """Se o MangaDex já tem capítulos em pt-br, baixa esses em vez de traduzir."""
+    resp = CONTA.sessao.get(f"{API_BASE}/manga/{manga_id}/feed", timeout=API_TIMEOUT, params={
+        "translatedLanguage[]": ["pt-br"], "contentRating[]": CLASSIFICACOES, "limit": 1})
+    resp.raise_for_status()
+    return int(resp.json().get("total", 0)) > 0
+
+
+def iniciar_fila(manga_id: str) -> dict:
+    if na_fila(manga_id):
+        return {"ok": True, "mensagem": "Esse mangá já está na fila."}
+    try:
+        pt = tem_em_portugues(manga_id)
+    except requests.RequestException as e:
+        return {"ok": False, "mensagem": f"Sem conexão com o MangaDex: {e}"}
+    LOGS.mkdir(exist_ok=True)
+    args = [sys.executable, "-u", str(RAIZ / "traduzir_serie.py"), manga_id]
+    if pt:
+        args += ["--idioma", "pt-br"]
+    saida = open(LOGS / f"fila_{manga_id[:8]}.log", "a", encoding="utf-8")
+    FILAS[manga_id] = subprocess.Popen(args, cwd=RAIZ, stdout=saida, stderr=subprocess.STDOUT,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    saida.close()   # o processo filho já tem a própria cópia do arquivo
+    log.info("Fila iniciada para %s (%s)", manga_id, "pt-br do MangaDex" if pt else "tradução")
+    return {"ok": True, "mensagem": "Baixando os capítulos em português do MangaDex." if pt
+            else "Baixando e traduzindo. Os capítulos aparecem no leitor conforme ficam prontos."}
+
+
 class Leitor(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ESTATICOS), **kwargs)
@@ -149,10 +219,28 @@ class Leitor(SimpleHTTPRequestHandler):
                 return self._json(resumo_manga(manga, com_paginas=True))
             if rota.startswith("/img/"):
                 return self._imagem(rota[len("/img/"):])
+            if rota == "/api/mangadex/seguidos":
+                atualizar = parse_qs(urlparse(self.path).query).get("atualizar") == ["1"]
+                return self._json(seguidos_do_mangadex(atualizar))
         except OSError as e:
             log.error("Erro lendo %s: %s", rota, e)
             return self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, "Erro lendo a pasta")
         return super().do_GET()
+
+    def do_POST(self):
+        rota = urlparse(self.path).path
+        if rota != "/api/mangadex/baixar":
+            return self.send_error(HTTPStatus.NOT_FOUND)
+        if self.headers.get(CABECALHO_APP) != "1":
+            return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
+        try:
+            tamanho = min(int(self.headers.get("Content-Length", 0)), 1024)
+            manga_id = json.loads(self.rfile.read(tamanho) or b"{}").get("id", "")
+        except (ValueError, AttributeError):
+            manga_id = ""
+        if not isinstance(manga_id, str) or not _UUID.match(manga_id):
+            return self.send_error(HTTPStatus.BAD_REQUEST, "id invalido")
+        return self._json(iniciar_fila(manga_id))
 
     def _json(self, dados) -> None:
         corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
