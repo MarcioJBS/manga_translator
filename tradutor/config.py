@@ -8,7 +8,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 @dataclass(frozen=True)
 class Config:
-    output_dir: Path = BASE_DIR / "capitulos_baixados"
+    output_dir: Path = BASE_DIR.parent / "capitulos_baixados"   # pasta compartilhada com o app
     keys_file: Path = BASE_DIR / "gemini_keys.txt"
     translated_subdir: str = "traduzidas_ptbr"
 

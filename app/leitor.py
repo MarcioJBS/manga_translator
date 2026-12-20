@@ -28,7 +28,7 @@ from mangadex_conta import ContaMangaDex, ErroConta
 from mangadex_dl import API_BASE, API_TIMEOUT
 
 RAIZ = Path(__file__).resolve().parent
-BIBLIOTECA = RAIZ / "capitulos_baixados"
+BIBLIOTECA = RAIZ.parent / "capitulos_baixados"   # compartilhada com o tradutor
 ESTATICOS = RAIZ / "leitor_web"
 PORTA = 8765
 IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
@@ -195,9 +195,8 @@ def iniciar_fila(manga_id: str) -> dict:
     except requests.RequestException as e:
         return {"ok": False, "mensagem": f"Sem conexão com o MangaDex: {e}"}
     LOGS.mkdir(exist_ok=True)
-    args = [sys.executable, "-u", str(RAIZ / "traduzir_serie.py"), manga_id]
-    if pt:
-        args += ["--idioma", "pt-br"]
+    args = [sys.executable, "-u", str(RAIZ / "baixar_serie.py"), manga_id]
+    args += ["--idioma", "pt-br"] if pt else ["--traduzir"]
     saida = open(LOGS / f"fila_{manga_id[:8]}.log", "a", encoding="utf-8")
     FILAS[manga_id] = subprocess.Popen(args, cwd=RAIZ, stdout=saida, stderr=subprocess.STDOUT,
                                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

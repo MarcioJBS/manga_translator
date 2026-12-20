@@ -21,7 +21,7 @@ from urllib.parse import urljoin, urlparse
 
 from hosts import HOSTS, Capitulo, ErroHost, Host, id_valido, pegar_host
 
-BIBLIOTECA = Path(__file__).parent / "capitulos_baixados"
+BIBLIOTECA = Path(__file__).resolve().parent.parent / "capitulos_baixados"
 EXTENSOES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
 _PROIBIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 

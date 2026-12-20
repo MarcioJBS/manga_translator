@@ -2,6 +2,7 @@ import logging
 import sys
 from pathlib import Path
 
+from config import CONFIG
 from translator import MangaTranslator
 
 logging.basicConfig(
@@ -15,7 +16,7 @@ if len(sys.argv) < 2:
 
 keys = [
     k.strip()
-    for k in Path("gemini_keys.txt").read_text(encoding="utf-8").splitlines()
+    for k in CONFIG.keys_file.read_text(encoding="utf-8").splitlines()
     if k.strip()
 ]
 

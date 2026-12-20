@@ -11,7 +11,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from config import CONFIG
+from config_app import CONFIG
 
 API_BASE = "https://api.mangadex.org"
 API_TIMEOUT = 15

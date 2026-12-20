@@ -14,7 +14,11 @@ from pathlib import Path
 import customtkinter as ctk
 
 from config import CONFIG
-from mangadex_dl import MangaDexDownloader, MangaDexError
+
+# Único ponto em que o tradutor usa o app: esta janela antiga baixa o capítulo pelo
+# downloader do MangaDex, que mora em app/. O pipeline de tradução em si não depende do app.
+sys.path.append(str(Path(__file__).resolve().parent.parent / "app"))
+from mangadex_dl import MangaDexDownloader, MangaDexError  # noqa: E402
 
 ctk.set_appearance_mode("dark")
 
