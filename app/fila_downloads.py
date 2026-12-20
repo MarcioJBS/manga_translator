@@ -15,7 +15,9 @@ from pathlib import Path
 import requests
 
 import progresso
+from baixar_host import de_url
 from config_app import CONFIG
+from hosts import HOSTS, ErroHost, Host, id_valido as slug_valido
 from mangadex_dl import API_BASE, API_TIMEOUT
 
 RAIZ = Path(__file__).resolve().parent
@@ -37,10 +39,45 @@ def na_fila(manga_id: str) -> bool:
     return proc is not None and proc.poll() is None
 
 
-def id_do_link(texto: str) -> str | None:
-    """Aceita o link da obra no MangaDex (com ou sem o nome no fim) ou o id puro."""
-    achado = _LINK.search((texto or "").strip())
-    return achado.group(1).lower() if achado else None
+def _abrir_processo(download_id: str, args: list[str]) -> None:
+    LOGS.mkdir(exist_ok=True)
+    nome_log = re.sub(r"[^A-Za-z0-9._-]", "_", download_id)[:60]
+    with open(LOGS / f"fila_{nome_log}.log", "a", encoding="utf-8") as saida:
+        FILAS[download_id] = subprocess.Popen(
+            [sys.executable, "-u", *args], cwd=RAIZ, stdout=saida, stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def iniciar_link(link: str, modo: str = "pt-br") -> dict:
+    """Link colado na janela do "+": obra do MangaDex, do AstraToons ou do Tsundoku (ou id do MangaDex)."""
+    texto = (link or "").strip()
+    achado = _LINK.search(texto)
+    if achado and ("mangadex.org" in texto.lower() or not texto.lower().startswith("http")):
+        return iniciar(achado.group(1).lower(), modo)
+    if texto.lower().startswith("http"):
+        try:
+            host, slug = de_url(texto)
+        except ErroHost as e:
+            return {"ok": False, "mensagem": str(e)}
+        if modo == "traduzir":
+            return {"ok": False, "mensagem": f"O {host.nome} já publica em português, não precisa traduzir. "
+                    "Escolha “Só os capítulos que já estão em português”."}
+        return iniciar_host(host, slug)
+    return {"ok": False, "mensagem": "Não achei um link de obra do MangaDex, do AstraToons ou do Tsundoku nesse texto."}
+
+
+def iniciar_host(host: Host, slug: str) -> dict:
+    if not slug_valido(slug):
+        return {"ok": False, "mensagem": "Esse endereço de obra não parece válido."}
+    download_id = f"{host.codigo}~{slug}"
+    if na_fila(download_id):
+        return {"ok": True, "id": download_id, "mensagem": "Essa obra já está sendo baixada."}
+    titulo = slug.replace("-", " ").title()   # o baixador troca pelo título real logo em seguida
+    progresso.novo(download_id, titulo, "pt-br", False, host.nome, slug)
+    _abrir_processo(download_id, [str(RAIZ / "baixar_host.py"), host.codigo, slug])
+    log.info("Download iniciado: %s (%s)", slug, host.nome)
+    return {"ok": True, "id": download_id, "titulo": titulo,
+            "mensagem": f"Baixando “{titulo}” do {host.nome}."}
 
 
 def _consultar_obra(manga_id: str) -> dict:
@@ -79,12 +116,9 @@ def iniciar(manga_id: str, modo: str = "auto") -> dict:
     em_pt = tem_pt if modo == "auto" else modo == "pt-br"
     titulo = _titulo(attrs, manga_id)
     progresso.novo(manga_id, titulo, "pt-br" if em_pt else "en", not em_pt)
-    args = [sys.executable, "-u", str(RAIZ / "baixar_serie.py"), manga_id]
+    args = [str(RAIZ / "baixar_serie.py"), manga_id]
     args += ["--idioma", "pt-br"] if em_pt else ["--traduzir"]
-    LOGS.mkdir(exist_ok=True)
-    with open(LOGS / f"fila_{manga_id[:8]}.log", "a", encoding="utf-8") as saida:
-        FILAS[manga_id] = subprocess.Popen(args, cwd=RAIZ, stdout=saida, stderr=subprocess.STDOUT,
-                                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    _abrir_processo(manga_id, args)
     log.info("Download iniciado: %s (%s)", titulo, "pt-br do MangaDex" if em_pt else "tradução")
     return {"ok": True, "id": manga_id, "titulo": titulo,
             "mensagem": f"Baixando “{titulo}” em português do MangaDex." if em_pt
@@ -93,11 +127,16 @@ def iniciar(manga_id: str, modo: str = "auto") -> dict:
 
 def reiniciar(manga_id: str) -> dict:
     """Recomeça um download que falhou ou foi interrompido. O que já foi baixado é pulado."""
-    estado = progresso.ler(manga_id)
+    estado = progresso.ler(manga_id) if progresso.id_valido(manga_id) else None
     if estado is None:
         return {"ok": False, "mensagem": "Não achei esse download."}
     if _estado_real(estado) not in ("erro", "interrompido"):
         return {"ok": False, "mensagem": "Só dá para reiniciar um download que falhou ou foi interrompido."}
+    if "~" in manga_id:   # download de um host (AstraToons, Tsundoku…)
+        codigo = manga_id.split("~", 1)[0]
+        host = HOSTS.get(codigo)
+        return iniciar_host(host, estado.get("obra") or manga_id.split("~", 1)[1]) if host else \
+            {"ok": False, "mensagem": "Esse site não é mais suportado."}
     return iniciar(manga_id, "traduzir" if estado.get("traduzir") else "pt-br")
 
 
@@ -144,6 +183,7 @@ def _resumo(estado: dict) -> dict:
         traduzidas, originais = _traducao_no_disco(estado)
         fracao = traduzidas / originais if originais else 0.0
     return {"id": estado["manga_id"], "titulo": estado["titulo"], "estado": real,
+            "fonte": estado.get("fonte", "MangaDex"),
             "modo": "traduzir" if estado.get("traduzir") else "pt-br",
             "capitulos_total": len(caps), "capitulos_ok": ok, "progresso": round(min(fracao, 1.0), 4),
             "traduzidas": traduzidas, "originais": originais,
@@ -162,7 +202,7 @@ def listar() -> dict:
 
 
 def detalhe(manga_id: str) -> dict | None:
-    estado = progresso.ler(manga_id)
+    estado = progresso.ler(manga_id) if progresso.id_valido(manga_id) else None
     if estado is None:
         return None
     pasta = BIBLIOTECA / (estado.get("pasta") or "\0")

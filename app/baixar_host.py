@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
 from hosts import HOSTS, Capitulo, ErroHost, Host, id_valido, pegar_host
+import progresso
 
 BIBLIOTECA = Path(__file__).resolve().parent.parent / "capitulos_baixados"
 EXTENSOES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
@@ -79,22 +80,32 @@ def salvar_info(host: Host, detalhe, pasta: Path) -> None:
             print(f"  (capa não baixada: {e})")
 
 
-def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path) -> str:
+def nome_do_capitulo(cap: Capitulo) -> str:
     volume = re.search(r"vol(?:ume)?\.?\s*(\d+)", cap.nome, re.I)
     prefixo = f"Vol {int(volume.group(1))} " if volume else ""
-    nome = f"{prefixo}Cap {cap.numero:g}" if cap.numero is not None else nome_de_pasta(cap.nome)
+    return f"{prefixo}Cap {cap.numero:g}" if cap.numero is not None else nome_de_pasta(cap.nome)
+
+
+def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None) -> str:
+    """Baixa um capítulo. ao_baixar(feitas, total) é chamado a cada página."""
+    nome = nome_do_capitulo(cap)
     pasta = pasta_obra / nome
     originais, traduzidas = pasta / "originais", pasta / "traduzidas_ptbr"
     if traduzidas.is_dir() and any(traduzidas.iterdir()):
+        ja = sum(1 for _ in traduzidas.iterdir())
+        if ao_baixar:
+            ao_baixar(ja, ja)
         return f"{nome}: já baixado"
     urls = host.paginas(cap)
     if not urls:
-        return f"{nome}: sem páginas"
+        raise ErroHost("capítulo sem páginas")
     originais.mkdir(parents=True, exist_ok=True)
     traduzidas.mkdir(parents=True, exist_ok=True)
     for i, url in enumerate(urls, 1):
         arquivo = baixar_imagem(host, url, originais / f"{i:03d}")
         shutil.copy2(arquivo, traduzidas / arquivo.name)
+        if ao_baixar:
+            ao_baixar(i, len(urls))
     return f"{nome}: {len(urls)} páginas"
 
 
@@ -126,13 +137,26 @@ def main() -> int:
     salvar_info(host, detalhe, pasta)
     caps = escolher(detalhe.capitulos, a.caps)
     print(f"{detalhe.titulo} ({host.nome}): {len(caps)} de {len(detalhe.capitulos)} capítulos -> {pasta}")
+    andamento = progresso.Andamento(progresso.novo(
+        f"{host.codigo}~{slug}", detalhe.titulo, "pt-br", False, host.nome, slug))
+    andamento.definir_capitulos([c.numero for c in caps], [nome_do_capitulo(c) for c in caps])
+    andamento.pasta(pasta.name)
     falhas = 0
     for cap in caps:
+        nome = nome_do_capitulo(cap)
+        andamento.capitulo_nome(nome, estado="baixando")
+
+        def ao_baixar(feitas: int, total: int, nome: str = nome) -> None:
+            andamento.capitulo_nome(nome, paginas=total, feitas=feitas)
+
         try:
-            print(" ", baixar_capitulo(host, cap, pasta), flush=True)
+            print(" ", baixar_capitulo(host, cap, pasta, ao_baixar), flush=True)
+            andamento.capitulo_nome(nome, estado="ok")
         except Exception as e:  # um capítulo ruim (VIP, fora do ar) não para os outros
             falhas += 1
-            print(f"  {cap.nome}: FALHOU - {e}", flush=True)
+            andamento.capitulo_nome(nome, estado="erro")
+            print(f"  {nome}: FALHOU - {e}", flush=True)
+    andamento.terminar(f"{falhas} capítulo(s) não baixado(s)." if falhas else "")
     print(f"Pronto. {len(caps) - falhas} ok, {falhas} com falha.")
     return 0 if not falhas else 2
 

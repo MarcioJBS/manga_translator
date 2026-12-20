@@ -17,7 +17,7 @@ const capaHtml = (d) => d.capa ? `<img src="${esc(urlImagem(d.capa))}" alt="">` 
 function resumoLinha(d) {
   return d.estado === "traduzindo"
     ? `${d.traduzidas}/${d.originais} páginas traduzidas`
-    : `${d.capitulos_ok}/${d.capitulos_total} capítulos`;
+    : `${d.fonte} · ${d.capitulos_ok}/${d.capitulos_total} capítulos`;
 }
 
 const FALHOU = ["erro", "interrompido"];
@@ -85,13 +85,13 @@ export async function telaDownloads() {
     <dialog id="janela-download">
       <form method="dialog" id="form-download">
         <h3>Baixar do MangaDex</h3>
-        <label class="campo-rotulo" for="link-download">Cole o link da obra</label>
+        <label class="campo-rotulo" for="link-download">Cole o link da obra (MangaDex, AstraToons ou Tsundoku)</label>
         <input class="campo" id="link-download" type="text" autocomplete="off"
-          placeholder="https://mangadex.org/title/…" required>
+          placeholder="https://…" required>
         <label class="opcao"><input type="radio" name="modo" value="pt-br" checked>
-          Só os capítulos que já estão em português (pt-br)</label>
+          Só os capítulos que já estão em português</label>
         <label class="opcao"><input type="radio" name="modo" value="traduzir">
-          Baixar em inglês e traduzir com o Gemini (gasta a cota)</label>
+          Baixar em inglês e traduzir com o Gemini (só MangaDex; gasta a cota)</label>
         <p class="aviso-janela" id="aviso-download" role="alert"></p>
         <div class="acoes-janela">
           <button type="button" class="botao contorno" id="cancelar-download">Cancelar</button>
@@ -125,7 +125,7 @@ export function ligarDownloads(raiz) {
       const resposta = await api.novoDownload(campo.value, modo);
       if (resposta.ok && resposta.id) {
         janela.close();
-        location.hash = `#/downloads/${resposta.id}`;
+        location.hash = `#/downloads/${encodeURIComponent(resposta.id)}`;
       } else {
         aviso.textContent = resposta.mensagem || "Não deu para começar esse download.";
       }

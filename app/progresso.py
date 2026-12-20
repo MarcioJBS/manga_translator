@@ -13,12 +13,18 @@ from pathlib import Path
 
 PASTA = Path(__file__).resolve().parent / "downloads"
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+# Download de um host (site de scan): "<código do host>~<slug da obra>", ex.: astratoons~minha-obra
+_ID_HOST = re.compile(r"^[a-z]{3,20}~[A-Za-z0-9%._-]{1,150}$")
 EM_ANDAMENTO = ("iniciando", "baixando", "traduzindo")
 
 
+def id_valido(download_id: str) -> bool:
+    return bool(_UUID.match(download_id) or (_ID_HOST.match(download_id) and ".." not in download_id))
+
+
 def caminho(manga_id: str) -> Path:
-    if not _UUID.match(manga_id):
-        raise ValueError("id de mangá inválido")
+    if not id_valido(manga_id):
+        raise ValueError("id de download inválido")
     return PASTA / f"{manga_id}.json"
 
 
@@ -33,7 +39,7 @@ def ler(manga_id: str) -> dict | None:
 def listar() -> list[dict]:
     if not PASTA.is_dir():
         return []
-    estados = (ler(p.stem) for p in PASTA.glob("*.json") if _UUID.match(p.stem))
+    estados = (ler(p.stem) for p in PASTA.glob("*.json") if id_valido(p.stem))
     return [e for e in estados if e]
 
 
@@ -52,8 +58,10 @@ def escrever(manga_id: str, estado: dict) -> None:
     os.replace(temporario, destino)
 
 
-def novo(manga_id: str, titulo: str, idioma: str, traduzir: bool) -> dict:
+def novo(manga_id: str, titulo: str, idioma: str, traduzir: bool,
+         fonte: str = "MangaDex", obra: str = "") -> dict:
     estado = {"manga_id": manga_id, "titulo": titulo, "idioma": idioma, "traduzir": traduzir,
+              "fonte": fonte, "obra": obra,
               "estado": "iniciando", "iniciado": time.time(), "atualizado": time.time(),
               "terminou": None, "pasta": None, "erro": "", "capitulos": []}
     escrever(manga_id, estado)
@@ -70,15 +78,23 @@ class Andamento:
         self._estado["atualizado"] = time.time()
         escrever(self._estado["manga_id"], self._estado)
 
-    def definir_capitulos(self, numeros: list[float]) -> None:
-        self._estado["capitulos"] = [{"numero": n, "nome": f"Cap {n:g}", "estado": "fila",
-                                      "paginas": 0, "feitas": 0} for n in numeros]
+    def definir_capitulos(self, numeros: list[float | None], nomes: list[str] | None = None) -> None:
+        nomes = nomes or [f"Cap {n:g}" for n in numeros]
+        self._estado["capitulos"] = [{"numero": n, "nome": nome, "estado": "fila",
+                                      "paginas": 0, "feitas": 0} for n, nome in zip(numeros, nomes)]
         self._estado["estado"] = "baixando"
         self._salvar()
 
     def capitulo(self, numero: float, **mudancas) -> None:
         for cap in self._estado["capitulos"]:
             if cap["numero"] == numero:
+                cap.update(mudancas)
+        self._salvar()
+
+    def capitulo_nome(self, nome: str, **mudancas) -> None:
+        """Como capitulo(), mas pelo nome da pasta (hosts repetem números entre volumes)."""
+        for cap in self._estado["capitulos"]:
+            if cap["nome"] == nome:
                 cap.update(mudancas)
         self._salvar()
 

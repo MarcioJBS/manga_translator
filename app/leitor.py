@@ -44,7 +44,7 @@ _NAVEGADORES_APP = (
 )
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_REINICIAR = re.compile(r"^/api/downloads/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/reiniciar$")
+_REINICIAR = re.compile(r"^/api/downloads/([^/]+)/reiniciar$")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
 
 log = logging.getLogger("leitor")
@@ -218,7 +218,7 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota == "/api/downloads":
                 return self._json(filas.listar())
             if rota.startswith("/api/downloads/"):
-                dados = filas.detalhe(rota[len("/api/downloads/"):]) if _UUID.match(rota[len("/api/downloads/"):]) else None
+                dados = filas.detalhe(rota[len("/api/downloads/"):])
                 if dados is None:
                     return self.send_error(HTTPStatus.NOT_FOUND, "Download nao encontrado")
                 return self._json(dados)
@@ -231,7 +231,7 @@ class Leitor(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        rota = urlparse(self.path).path
+        rota = unquote(urlparse(self.path).path)
         reinicio = _REINICIAR.match(rota)
         if rota not in ("/api/mangadex/baixar", "/api/downloads") and not reinicio:
             return self.send_error(HTTPStatus.NOT_FOUND)
@@ -247,11 +247,13 @@ class Leitor(SimpleHTTPRequestHandler):
         if not isinstance(corpo, dict):
             corpo = {}
         # /api/downloads recebe o link colado na janela; /api/mangadex/baixar recebe só o id
-        manga_id = filas.id_do_link(str(corpo.get("link", ""))) if rota == "/api/downloads" else corpo.get("id", "")
+        if rota == "/api/downloads":
+            modo = corpo.get("modo", "pt-br")
+            return self._json(filas.iniciar_link(str(corpo.get("link", "")), modo if isinstance(modo, str) else "pt-br"))
+        manga_id = corpo.get("id", "")
         if not isinstance(manga_id, str) or not _UUID.match(manga_id):
-            return self._json({"ok": False, "mensagem": "Não achei um link de obra do MangaDex nesse texto."})
-        modo = corpo.get("modo", "auto") if rota == "/api/downloads" else "auto"
-        return self._json(filas.iniciar(manga_id, modo if isinstance(modo, str) else "auto"))
+            return self.send_error(HTTPStatus.BAD_REQUEST, "id invalido")
+        return self._json(filas.iniciar(manga_id, "auto"))
 
     def _json(self, dados) -> None:
         corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
