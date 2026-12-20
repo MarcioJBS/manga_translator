@@ -87,6 +87,11 @@ Koube Hitoshi: menino, protagonista. Sempre "O KOUBE", "ELE".
 Saati (Namba Saati): menina. Sempre "A SAATI", "ELA".
 ```
 
+## Licença
+
+Código sob a licença MIT (arquivo `LICENSE`). Os capítulos baixados e as traduções
+são das respectivas obras e não fazem parte do repositório.
+
 ## Fonte
 
 Comic Neue Bold (licença SIL Open Font License, em `tradutor/fontes/OFL.txt`).
