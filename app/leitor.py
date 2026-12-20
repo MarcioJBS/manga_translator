@@ -44,6 +44,7 @@ _NAVEGADORES_APP = (
 )
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+_REINICIAR = re.compile(r"^/api/downloads/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/reiniciar$")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
 
 log = logging.getLogger("leitor")
@@ -231,10 +232,13 @@ class Leitor(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         rota = urlparse(self.path).path
-        if rota not in ("/api/mangadex/baixar", "/api/downloads"):
+        reinicio = _REINICIAR.match(rota)
+        if rota not in ("/api/mangadex/baixar", "/api/downloads") and not reinicio:
             return self.send_error(HTTPStatus.NOT_FOUND)
         if self.headers.get(CABECALHO_APP) != "1":
             return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
+        if reinicio:
+            return self._json(filas.reiniciar(reinicio.group(1)))
         try:
             tamanho = min(int(self.headers.get("Content-Length", 0)), 2048)
             corpo = json.loads(self.rfile.read(tamanho) or b"{}")

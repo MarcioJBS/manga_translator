@@ -20,17 +20,21 @@ function resumoLinha(d) {
     : `${d.capitulos_ok}/${d.capitulos_total} capítulos`;
 }
 
+const FALHOU = ["erro", "interrompido"];
+const botaoReiniciar = (d) => FALHOU.includes(d.estado)
+  ? `<button class="botao primario mini" data-reiniciar="${esc(d.id)}">Tentar de novo</button>` : "";
+
 function linha(d) {
   const andando = EM_ANDAMENTO.includes(d.estado);
-  return `<a class="linha" href="#/downloads/${encodeURIComponent(d.id)}">${capaHtml(d)}
+  return `<div class="linha">${capaHtml(d)}
     <div class="meio">
-      <div class="titulo">${esc(d.titulo)}</div>
+      <a class="titulo esticado" href="#/downloads/${encodeURIComponent(d.id)}">${esc(d.titulo)}</a>
       <div class="sub">${resumoLinha(d)}${d.erro ? ` · ${esc(d.erro)}` : ""}</div>
       ${andando ? `<div class="barra grossa"><i style="width:${pct(d.progresso)}%"></i></div>` : ""}
     </div>
-    <div class="lado">${selo(d.estado)}
+    <div class="lado">${selo(d.estado)}${botaoReiniciar(d)}
       <span class="quando">${d.terminou ? haQuanto(d.terminou * 1000) : ""}</span></div>
-  </a>`;
+  </div>`;
 }
 
 function listas(d) {
@@ -40,6 +44,23 @@ function listas(d) {
     ${grupo(d.andamento, "Nada sendo baixado agora. Use o <b>+</b> para colar um link do MangaDex.")}
     <h2 class="secao">Últimos baixados</h2>
     ${grupo(d.recentes, "Nenhum download terminou ainda.")}`;
+}
+
+// Um clique em "Tentar de novo" (o conteúdo é redesenhado, então o ouvinte fica no contêiner).
+function ligarReiniciar(alvo, aviso) {
+  alvo.addEventListener("click", async (evento) => {
+    const botao = evento.target.closest("[data-reiniciar]");
+    if (!botao) return;
+    botao.disabled = true;
+    botao.textContent = "Reiniciando…";
+    try {
+      const resposta = await api.reiniciarDownload(botao.dataset.reiniciar);
+      if (!resposta.ok) aviso(resposta.mensagem);
+    } catch (erro) {
+      console.error(erro);
+      aviso("O Tobi Manga's não respondeu.");
+    }
+  });
 }
 
 // Repinta `alvo` a cada INTERVALO_MS e para sozinho quando a tela sai do ar.
@@ -81,7 +102,9 @@ export async function telaDownloads() {
 }
 
 export function ligarDownloads(raiz) {
-  atualizarSozinho(raiz.querySelector("#lista-downloads"), () => api.downloads(), listas);
+  const lista = raiz.querySelector("#lista-downloads");
+  atualizarSozinho(lista, () => api.downloads(), listas);
+  ligarReiniciar(lista, (mensagem) => window.alert(mensagem));
   const janela = raiz.querySelector("#janela-download");
   const campo = raiz.querySelector("#link-download");
   const aviso = raiz.querySelector("#aviso-download");
@@ -151,7 +174,7 @@ function detalhe(d) {
         <div class="sub">${resumoLinha(d)} · ${pct(d.progresso)}%${d.erro ? ` · ${esc(d.erro)}` : ""}</div>
         <div class="barra grossa"><i style="width:${pct(andando ? d.progresso : 1)}%"></i></div>
       </div>
-      <div class="lado">${selo(d.estado)}${abrir}</div>
+      <div class="lado">${selo(d.estado)}${botaoReiniciar(d)}${abrir}</div>
     </div>
     <h2 class="secao">Capítulos <span class="contagem">${d.capitulos.length}</span></h2>
     <div class="caps-down">${d.capitulos.map((c) => linhaCapitulo(c, traduz)).join("")}</div>`;
@@ -164,5 +187,7 @@ export async function telaDownload(id) {
 }
 
 export function ligarDownload(raiz, id) {
-  atualizarSozinho(raiz.querySelector("#detalhe-download"), () => api.download(id), detalhe);
+  const alvo = raiz.querySelector("#detalhe-download");
+  atualizarSozinho(alvo, () => api.download(id), detalhe);
+  ligarReiniciar(alvo, (mensagem) => window.alert(mensagem));
 }

@@ -91,6 +91,16 @@ def iniciar(manga_id: str, modo: str = "auto") -> dict:
             else f"Baixando e traduzindo “{titulo}”."}
 
 
+def reiniciar(manga_id: str) -> dict:
+    """Recomeça um download que falhou ou foi interrompido. O que já foi baixado é pulado."""
+    estado = progresso.ler(manga_id)
+    if estado is None:
+        return {"ok": False, "mensagem": "Não achei esse download."}
+    if _estado_real(estado) not in ("erro", "interrompido"):
+        return {"ok": False, "mensagem": "Só dá para reiniciar um download que falhou ou foi interrompido."}
+    return iniciar(manga_id, "traduzir" if estado.get("traduzir") else "pt-br")
+
+
 def _estado_real(estado: dict) -> str:
     """Um download 'em andamento' sem processo vivo foi interrompido (o app fechou, por exemplo)."""
     if estado["estado"] in progresso.EM_ANDAMENTO and not na_fila(estado["manga_id"]):

@@ -58,6 +58,13 @@ export const api = {
   seguidos: (atualizar = false) => pedir(`/api/mangadex/seguidos${atualizar ? "?atualizar=1" : ""}`),
   downloads: () => pedir("/api/downloads"),
   download: (id) => pedir(`/api/downloads/${encodeURIComponent(id)}`),
+  async reiniciarDownload(id) {
+    const resposta = await fetch(`/api/downloads/${encodeURIComponent(id)}/reiniciar`, {
+      method: "POST", headers: { "X-Tobi": "1" },
+    });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    return resposta.json();
+  },
   async novoDownload(link, modo) {
     const resposta = await fetch("/api/downloads", {
       method: "POST",
