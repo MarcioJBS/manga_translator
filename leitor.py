@@ -302,12 +302,24 @@ def abrir_janela(url: str) -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    if sys.stdout is None:  # rodando por pythonw (sem console): registra em arquivo
+        (Path(__file__).parent / "logs").mkdir(exist_ok=True)
+        logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
+                            filename=Path(__file__).parent / "logs" / "leitor.log", encoding="utf-8")
+    else:
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
     numeros = [a for a in sys.argv[1:] if a.isdigit()]
     porta = int(numeros[0]) if numeros else PORTA
     abrir = "--sem-navegador" not in sys.argv
-    servidor = ThreadingHTTPServer(("127.0.0.1", porta), Leitor)
     url = f"http://127.0.0.1:{porta}/"
+    try:
+        servidor = ThreadingHTTPServer(("127.0.0.1", porta), Leitor)
+    except OSError:
+        # porta ocupada: o Tobi Manga's já está rodando, então só abre outra janela
+        log.info("Tobi Manga's já estava aberto em %s", url)
+        if abrir:
+            abrir_janela(url)
+        return
     log.info("Tobi Manga's aberto em %s  (feche esta janela para sair)", url)
     if abrir:
         threading.Timer(0.5, abrir_janela, args=(url,)).start()

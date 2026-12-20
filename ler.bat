@@ -1,3 +1,3 @@
 @echo off
-call venv\Scripts\activate
-python leitor.py
+rem Abre o Tobi Manga's sem janela de console (o servidor fica rodando em segundo plano).
+start "" "%~dp0venv\Scripts\pythonw.exe" "%~dp0leitor.py"

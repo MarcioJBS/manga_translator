@@ -61,9 +61,29 @@ async function mostrar() {
   } catch (erro) {
     fecharLeitor();
     console.error(erro);
-    conteudo.innerHTML = `<p class="vazio">Não deu para abrir isso. O leitor ainda está rodando?<br>
-      <small>${esc(erro.message)}</small></p>`;
+    const caiu = erro instanceof TypeError;   // fetch sem resposta = servidor fechado
+    conteudo.innerHTML = caiu
+      ? `<p class="vazio">O Tobi Manga's parou de rodar no computador.<br>
+          <small>Abra o <b>ler.bat</b> de novo. Esta tela volta sozinha quando ele voltar.</small></p>`
+      : `<p class="vazio">Não deu para abrir isso.<br><small>${esc(erro.message)}</small></p>`;
+    if (caiu) esperarServidor();
   }
+}
+
+let esperando = false;
+function esperarServidor() {
+  if (esperando) return;
+  esperando = true;
+  const tentar = async () => {
+    try {
+      await fetch("/api/mangas", { cache: "no-store" });
+      esperando = false;
+      mostrar();
+    } catch {
+      setTimeout(tentar, 3000);
+    }
+  };
+  setTimeout(tentar, 3000);
 }
 
 let espera;
