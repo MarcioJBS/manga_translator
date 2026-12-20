@@ -35,7 +35,6 @@ button { font: inherit; color: inherit; cursor: pointer; }
 }
 .marca { font-family: var(--mono); font-weight: 700; font-size: 20px; color: var(--magenta);
   letter-spacing: 2px; padding: 0 10px 22px; }
-.marca span { color: var(--ciano); font-size: 12px; letter-spacing: 0; margin-left: 4px; }
 .lateral nav { display: flex; flex-direction: column; gap: 4px; }
 .lateral nav a { padding: 9px 12px; border-radius: var(--raio); color: var(--apagado); display: flex; gap: 12px; }
 .lateral nav a:hover { background: var(--superficie); color: var(--texto); }

@@ -196,7 +196,7 @@ def main() -> None:
     abrir = "--sem-navegador" not in sys.argv
     servidor = ThreadingHTTPServer(("127.0.0.1", porta), Leitor)
     url = f"http://127.0.0.1:{porta}/"
-    log.info("Leitor aberto em %s  (feche esta janela para sair)", url)
+    log.info("Tobi Manga's aberto em %s  (feche esta janela para sair)", url)
     if abrir:
         threading.Timer(0.5, abrir_janela, args=(url,)).start()
     try:
