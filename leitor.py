@@ -8,6 +8,8 @@ a página de cada mangá e o leitor. Só atende o próprio computador (127.0.0.1
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import logging
 import mimetypes
 import re
@@ -27,6 +29,13 @@ IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 INFO_ARQUIVO = "info.json"          # opcional: título, descrição, tags, autor
 CAPAS = ("capa.jpg", "capa.png", "capa.webp")
 _NUMERO_CAP = re.compile(r"(\d+(?:\.\d+)?)")
+# Navegadores que abrem uma janela de app (sem abas nem barra de endereço)
+_NAVEGADORES_APP = (
+    r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+    r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
+    r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+    r"%LocalAppData%\Google\Chrome\Application\chrome.exe",
+)
 
 log = logging.getLogger("leitor")
 
@@ -167,6 +176,19 @@ class Leitor(SimpleHTTPRequestHandler):
         self.wfile.write(corpo)
 
 
+def abrir_janela(url: str) -> None:
+    """Abre o leitor numa janela própria; sem Edge/Chrome, numa aba do navegador padrão."""
+    for modelo in _NAVEGADORES_APP:
+        exe = Path(os.path.expandvars(modelo))
+        if exe.is_file():
+            try:
+                subprocess.Popen([str(exe), f"--app={url}", "--window-size=1400,900"])
+                return
+            except OSError as e:
+                log.warning("Não abriu %s: %s", exe.name, e)
+    webbrowser.open(url)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     numeros = [a for a in sys.argv[1:] if a.isdigit()]
@@ -176,7 +198,7 @@ def main() -> None:
     url = f"http://127.0.0.1:{porta}/"
     log.info("Leitor aberto em %s  (feche esta janela para sair)", url)
     if abrir:
-        threading.Timer(0.5, webbrowser.open, args=(url,)).start()
+        threading.Timer(0.5, abrir_janela, args=(url,)).start()
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

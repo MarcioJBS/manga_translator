@@ -36,6 +36,10 @@ Crie `gemini_keys.txt` na pasta do projeto com uma chave da API do Gemini por li
   — baixa e traduz os capítulos em ordem e continua de onde parou. No plano gratuito
   do Gemini, quando a cota diária acaba em todas as chaves, ele espera a cota
   renovar e segue sozinho.
+- **Ler os capítulos:** `ler.bat` — abre o leitor numa janela própria (Edge ou Chrome),
+  com biblioteca, histórico, página de cada mangá e leitor em página única ou cascata
+  (tecla T troca entre a tradução e o original). Capa, descrição e tags vêm de
+  `capa.jpg` e `info.json` na pasta do mangá, se existirem.
 - **Páginas soltas:** `python teste_paginas.py pagina1.jpg pagina2.jpg`
 
 As páginas ficam em `capitulos_baixados/<mangá>/Cap N/originais` e
