@@ -6,7 +6,8 @@ Cada capítulo vai para capitulos_baixados/<mangá>/Cap N/{originais,traduzidas_
 como a janela do programa faz. Página já traduzida é pulada, então dá para parar
 e rodar de novo que ele continua de onde parou. Página que falha ganha mais uma
 tentativa no fim do capítulo; se falhar de novo, fica de fora (não copia o original)
-para a próxima execução tentar outra vez.
+para a próxima execução tentar outra vez. Quando a cota diária do plano gratuito acaba
+em todas as chaves, ele dorme até ela renovar e continua sozinho.
 """
 from __future__ import annotations
 
@@ -19,11 +20,12 @@ import requests
 
 from config import CONFIG
 from mangadex_dl import API_BASE, API_TIMEOUT, MangaDexDownloader
-from translator import MangaTranslator
+from translator import CotaDiariaEsgotada, MangaTranslator
 
 IMAGENS = (".jpg", ".jpeg", ".png", ".webp")
 IDIOMA = "en"
 PAGINA_FEED = 100
+MARGEM_COTA = 120.0   # segundos a mais de espera depois que a cota diária renova
 
 log = logging.getLogger("serie")
 
@@ -52,13 +54,20 @@ def traduzir(tr: MangaTranslator, paginas: list[Path], destino: Path) -> list[Pa
     """Traduz as páginas uma a uma; devolve as que falharam."""
     falhas = []
     for p in paginas:
-        t0 = time.perf_counter()
-        try:
-            n = tr.translate_page(p, destino / p.name)
-            log.info("OK %s: %d bloco(s), %.0fs", p.name, n, time.perf_counter() - t0)
-        except Exception as e:  # registra e segue para a próxima página
-            log.error("FALHOU %s (%.0fs): %r", p.name, time.perf_counter() - t0, e)
-            falhas.append(p)
+        while True:
+            t0 = time.perf_counter()
+            try:
+                n = tr.translate_page(p, destino / p.name)
+                log.info("OK %s: %d bloco(s), %.0fs", p.name, n, time.perf_counter() - t0)
+            except CotaDiariaEsgotada as e:
+                # Plano gratuito: espera a cota renovar e tenta a mesma página de novo
+                log.warning("PAUSA %s: %s Dormindo até lá.", p.name, e)
+                time.sleep(e.espera + MARGEM_COTA)
+                continue
+            except Exception as e:  # registra e segue para a próxima página
+                log.error("FALHOU %s (%.0fs): %r", p.name, time.perf_counter() - t0, e)
+                falhas.append(p)
+            break
     return falhas
 
 

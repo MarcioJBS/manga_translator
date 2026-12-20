@@ -33,11 +33,24 @@ Crie `gemini_keys.txt` na pasta do projeto com uma chave da API do Gemini por li
 
 - **Janela:** `iniciar.bat` — cole o link do capítulo do MangaDex.
 - **Série inteira:** `python traduzir_serie.py <ID_DO_MANGA> [a partir do cap]`
-  — baixa e traduz os capítulos em ordem e continua de onde parou.
+  — baixa e traduz os capítulos em ordem e continua de onde parou. No plano gratuito
+  do Gemini, quando a cota diária acaba em todas as chaves, ele espera a cota
+  renovar e segue sozinho.
 - **Páginas soltas:** `python teste_paginas.py pagina1.jpg pagina2.jpg`
 
 As páginas ficam em `capitulos_baixados/<mangá>/Cap N/originais` e
 `.../traduzidas_ptbr`, com os mesmos nomes de arquivo.
+
+### Personagens da série
+
+Crie `capitulos_baixados/<mangá>/personagens.txt` com um personagem por linha
+(nome, gênero, papel). A lista vai junto com cada página para o tradutor manter
+o gênero e a grafia dos nomes. Linhas que começam com `#` são ignoradas.
+
+```
+Koube Hitoshi: menino, protagonista. Sempre "O KOUBE", "ELE".
+Saati (Namba Saati): menina. Sempre "A SAATI", "ELA".
+```
 
 ## Fonte
 

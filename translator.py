@@ -88,6 +88,9 @@ BLOCKS_SCHEMA = types.Schema(
 )
 
 KEY_ERROR_MARKERS = ("429", "RESOURCE_EXHAUSTED")
+COTA_DIARIA_MARKER = "PerDay"   # quotaId do limite diário (ex.: GenerateRequestsPerDayPerProjectPerModel)
+COTA_ESPERA_PADRAO = 3600.0     # se o Google não disser quando volta, tenta de novo em 1 hora
+_RETRY_DELAY_RE = re.compile(r"retryDelay'?\"?:\s*'?\"?(\d+(?:\.\d+)?)s")
 INVALID_KEY_MARKERS = ("API_KEY_INVALID", "PERMISSION_DENIED")
 MODEL_ERROR_MARKERS = ("503", "UNAVAILABLE")
 MODEL_NOT_FOUND_MARKERS = ("404", "NOT_FOUND")
@@ -117,6 +120,24 @@ def _original_japones(bloco: dict) -> bool:
     return bool(_CJK_RE.search(bloco["original"]))
 
 
+GLOSSARIO_ARQUIVO = "personagens.txt"   # na pasta do mangá: capitulos_baixados/<mangá>/
+
+
+def _glossario(image_path: Path | str) -> str:
+    """Lista de personagens da série (gênero, grafia), enviada junto com cada página para
+    o Gemini não errar "A KOUBE" por "O KOUBE". Página em <mangá>/Cap N/originais/."""
+    pasta_manga = Path(image_path).resolve().parents[2]
+    arquivo = pasta_manga / GLOSSARIO_ARQUIVO
+    if not arquivo.is_file():
+        return ""
+    linhas = [l.strip() for l in arquivo.read_text(encoding="utf-8").splitlines()
+              if l.strip() and not l.lstrip().startswith("#")]
+    if not linhas:
+        return ""
+    return ("\nPersonagens desta série (use sempre este gênero e esta grafia dos nomes):\n- "
+            + "\n- ".join(linhas))
+
+
 def _so_pontuacao(bloco: dict) -> bool:
     """Balão só com "...", "!!", "?": não há o que traduzir e o desenho original
     (pontos em pé, exclamações grandes) é melhor que o redesenhado. Fica intacto."""
@@ -127,6 +148,22 @@ class TranslationError(RuntimeError):
     pass
 
 
+class CotaDiariaEsgotada(TranslationError):
+    """Todas as chaves bateram o limite diário do plano gratuito. `espera` = segundos até
+    a primeira chave voltar."""
+
+    def __init__(self, espera: float):
+        self.espera = espera
+        horas, resto = divmod(int(espera), 3600)
+        super().__init__(f"Cota diária do Gemini esgotada em todas as chaves. "
+                         f"Volta em {horas}h{resto // 60:02d}min.")
+
+
+def _segundos_ate_voltar(msg: str) -> float:
+    m = _RETRY_DELAY_RE.search(msg)
+    return float(m.group(1)) if m else COTA_ESPERA_PADRAO
+
+
 class KeyPool:
     """Distribui as chamadas entre as chaves respeitando RPM_LIMIT por minuto."""
 
@@ -135,16 +172,20 @@ class KeyPool:
         self.rpm = rpm
         self._history: dict[str, deque[float]] = {k: deque() for k in self.keys}
         self._disabled: set[str] = set()
+        self._esgotadas: dict[str, float] = {}   # chave -> momento (monotonic) em que volta
         self._lock = threading.Lock()
         self._next = 0
 
     def acquire(self) -> str:
         while True:
             with self._lock:
-                active = [k for k in self.keys if k not in self._disabled]
-                if not active:
+                validas = [k for k in self.keys if k not in self._disabled]
+                if not validas:
                     raise TranslationError("Todas as chaves da API estão inválidas.")
                 now = time.monotonic()
+                active = [k for k in validas if self._esgotadas.get(k, 0.0) <= now]
+                if not active:
+                    raise CotaDiariaEsgotada(min(self._esgotadas[k] for k in validas) - now)
                 n = len(active)
                 for offset in range(n):
                     key = active[(self._next + offset) % n]
@@ -165,6 +206,11 @@ class KeyPool:
             hist = self._history[key]
             hist.clear()
             hist.extend([time.monotonic()] * self.rpm)
+
+    def esgotar(self, key: str, segundos: float) -> None:
+        """Chave bateu o limite diário: fica fora até o Google liberar de novo."""
+        with self._lock:
+            self._esgotadas[key] = time.monotonic() + segundos
 
     def disable(self, key: str) -> None:
         with self._lock:
@@ -318,6 +364,12 @@ class MangaTranslator:
 
             except Exception as e:
                 msg = str(e)
+                if any(m in msg for m in KEY_ERROR_MARKERS) and COTA_DIARIA_MARKER in msg:
+                    espera = _segundos_ate_voltar(msg)
+                    self.pool.esgotar(key, espera)
+                    log.warning("Cota diária esgotada na chave ...%s (volta em %.1fh). Trocando.",
+                                key[-4:], espera / 3600)
+                    continue
                 if any(m in msg for m in KEY_ERROR_MARKERS):
                     self.pool.penalize(key)
                     log.warning("Cota esgotada na chave ...%s. Trocando.", key[-4:])
@@ -353,11 +405,12 @@ class MangaTranslator:
 
     def detectar(self, image_path: Path | str) -> list[dict]:
         """Leitura e tradução. Refaz uma vez se sobrar inglês ou japonês."""
-        blocks = self._chamar(image_path)
+        glossario = _glossario(image_path)
+        blocks = self._chamar(image_path, extra=glossario)
         problems = _count_problems(blocks)
         if problems:
             log.warning("%d bloco(s) com problema de idioma. Tentando de novo.", problems)
-            second = self._chamar(image_path, extra=CJK_REMINDER)
+            second = self._chamar(image_path, extra=glossario + CJK_REMINDER)
             if _count_problems(second) < problems:
                 blocks = second
         return blocks

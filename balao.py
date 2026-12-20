@@ -12,6 +12,10 @@ FOLGA_TEXTO = 8            # px em volta da caixa do texto tratados como branco 
 MANTEM_TEXTO = 0.98        # o pedaço que fica tem que guardar o branco da caixa do texto
 SOLIDEZ_MIN = 0.99         # só corta se o pedaço que fica for branco liso (balão de verdade)
 VAZOU_FRAC = 0.75          # fechar uma brecha cortou mais de 25% do claro = era vazamento
+CORTA_PROPORCAO = 6.0      # área clara mais de 6x a caixa do texto...
+CORTA_DESVIO = 0.2         # ...e texto a mais de 20% do centro dela = não é balão comum
+EXPANDE_FRAC = 0.5         # balão vai no máximo até meia caixa de texto além do texto...
+EXPANDE_MIN = 25           # ...ou 25 px, o que for maior
 COR_MAX = 25               # saturação (p90, 0-255) acima disso = céu/cabelo colorido, não balão
 
 def _componente(claro, box, limite):
@@ -111,4 +115,24 @@ def achar_balao(gray, box, claro, sat=None):
     x, y, bw, bh = cv2.boundingRect(sil)
     if bw * bh > MAX_RAZAO * (x2 - x1 + 2 * FOLGA) * (y2 - y1 + 2 * FOLGA):
         return None
-    return sil, (x, y, bw, bh)
+    inteiro = (x, y, bw, bh)
+    # Área clara muito maior que o texto e com o texto fora do centro (faixa de título ligada
+    # à margem branca, texto num canto de quadro branco): não é balão, o texto novo fica
+    # perto do original, numa folga em volta dele. Balão comum (texto no meio) não muda.
+    if _longe_do_centro(box, inteiro):
+        fx = max(int(EXPANDE_FRAC * (x2 - x1)), EXPANDE_MIN)
+        fy = max(int(EXPANDE_FRAC * (y2 - y1)), EXPANDE_MIN)
+        perto = np.zeros_like(sil)
+        perto[max(0, y1 - fy):y2 + fy, max(0, x1 - fx):x2 + fx] = 1
+        sil = sil & perto
+        if not sil.any():
+            return None
+    return sil, cv2.boundingRect(sil), inteiro
+
+
+def _longe_do_centro(box, rect) -> bool:
+    x1, y1, x2, y2 = box
+    rx, ry, rw, rh = rect
+    proporcao = (rw * rh) / float(max(1, (x2 - x1) * (y2 - y1)))
+    desvio = max(abs((x1 + x2) / 2 - (rx + rw / 2)) / rw, abs((y1 + y2) / 2 - (ry + rh / 2)) / rh)
+    return proporcao > CORTA_PROPORCAO and desvio > CORTA_DESVIO

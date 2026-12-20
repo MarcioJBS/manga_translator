@@ -50,6 +50,9 @@ LETRA_ESCURA = 90       # página colorida: letra é o que é escuro de verdade 
 RAIO_INPAINT = 3
 BALAO_LISO_STD = 8.0    # desvio do branco do balão abaixo disso = balão liso (pinta direto)
 DILATA_LISO = 2         # balão liso: a pintura passa mais 2 px em volta das letras
+SOBRA_PREENCHE = 0.7    # pedaço que enche mais que isso o próprio retângulo é desenho sólido
+SOBRA_LARGURA = 0.6     # pedaço mais largo que isso da caixa também é desenho
+LETRA_NA_BORDA = 0.8    # pedaço encostado na borda com 80% dentro da caixa do texto é letra
 SOBRA_MAX = 0.25        # tinta fora do balão acima disto (fração da caixa) é desenho, não letra
 
 _K3 = np.ones((3, 3), np.uint8)
@@ -214,7 +217,15 @@ def _sobra_fora_do_balao(gray: np.ndarray, pode: np.ndarray, caixa: Caixa,
     x1, y1, x2, y2 = max(0, x1 + 1), max(0, y1 + 1), min(w, x2 - 1), min(h, y2 - 1)
     if x2 <= x1 or y2 <= y1:
         return None
-    fora = (gray[y1:y2, x1:x2] < BRANCO) & ~pode[y1:y2, x1:x2]
+    fora = ((gray[y1:y2, x1:x2] < BRANCO) & ~pode[y1:y2, x1:x2]).astype(np.uint8)
+    # Cada pedaço separado: letra é vazada e não ocupa a caixa toda; bloco sólido de
+    # desenho que entrou na caixa (borda de quadro, roupa escura) fica.
+    n, lab, st, _ = cv2.connectedComponentsWithStats(fora, connectivity=8)
+    letra = np.zeros(n, bool)
+    for i in range(1, n):
+        cw, ch, area = st[i, cv2.CC_STAT_WIDTH], st[i, cv2.CC_STAT_HEIGHT], st[i, cv2.CC_STAT_AREA]
+        letra[i] = area / float(cw * ch) <= SOBRA_PREENCHE and cw <= SOBRA_LARGURA * (x2 - x1)
+    fora = letra[lab]
     if not fora.any() or fora.mean() > SOBRA_MAX:
         return None
     m = np.zeros((h, w), np.uint8)
@@ -249,12 +260,23 @@ def _sem_balao_compartilhado(achados: list) -> list:
     for i, a in enumerate(achados):
         for j in range(i + 1, len(achados)):
             b = achados[j]
-            if a is not None and b is not None and _sobreposicao(a[1], b[1]) >= MESMO_BALAO:
+            # compara a área clara inteira (antes de achar_balao aproximar do texto)
+            if a is not None and b is not None and _sobreposicao(a[2], b[2]) >= MESMO_BALAO:
                 dividem.update((i, j))
     return [None if i in dividem else a for i, a in enumerate(achados)]
 
 
-def _limpar_balao(gray, out, sil, rect, protegidas) -> tuple[Bloco, np.ndarray]:
+def _quase_todo_na_caixa(peca: np.ndarray, caixa: Caixa | None) -> bool:
+    """Pedaço escuro que encosta na borda mas está quase todo dentro da caixa do texto:
+    é letra (com sombra) grudada na borda, não a linha do balão, que o contorna inteiro."""
+    if caixa is None:
+        return False
+    x1, y1, x2, y2 = caixa
+    total = int(peca.sum())
+    return total > 0 and int(peca[max(0, y1):y2, max(0, x1):x2].sum()) >= LETRA_NA_BORDA * total
+
+
+def _limpar_balao(gray, out, sil, rect, protegidas, caixa: Caixa | None = None) -> tuple[Bloco, np.ndarray]:
     """Texto dentro de balão claro: some todo traço escuro do miolo do balão."""
     bx, by, bw, bh = rect
     dentro = sil > 0
@@ -270,7 +292,9 @@ def _limpar_balao(gray, out, sil, rect, protegidas) -> tuple[Bloco, np.ndarray]:
     pode = largo.copy()
     if n_e > 1:
         no_contorno = np.unique(lab_e[anel & (lab_e > 0)])
-        contorno = np.isin(lab_e, no_contorno[no_contorno > 0])
+        no_contorno = [i for i in no_contorno if i > 0
+                       and not _quase_todo_na_caixa(lab_e == i, caixa)]
+        contorno = np.isin(lab_e, no_contorno)
         perto = (lab_e > 0) & ~contorno
         tinta |= perto.astype(np.uint8)
         dentro = dentro | perto
@@ -321,8 +345,8 @@ def limpar_pagina(
 
         # 1) Dentro de balão claro: só os traços saem, o fundo é reconstruído.
         if achado is not None:
-            sil, rect = achado
-            bloco, pode = _limpar_balao(gray, out, sil, rect, protegidas)
+            sil, rect, _ = achado
+            bloco, pode = _limpar_balao(gray, out, sil, rect, protegidas, (x1, y1, x2, y2))
             blocos.append(bloco)
             sobra = _sobra_fora_do_balao(gray, pode, (x1, y1, x2, y2), protegidas)
             if sobra is not None:
