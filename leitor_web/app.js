@@ -1,0 +1,71 @@
+// Rotas pelo endereço (#/...): Início, Biblioteca, Histórico, mangá e leitor.
+import { api, esc } from "./dados.js";
+import { abrirLeitor, fecharLeitor } from "./ler.js";
+import { ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
+
+const conteudo = document.getElementById("conteudo");
+const busca = document.getElementById("busca");
+
+function rotaAtual() {
+  const partes = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+  return { nome: partes[0] || "inicio", args: partes.slice(1) };
+}
+
+function marcarMenu(nome) {
+  document.querySelectorAll(".lateral nav a").forEach((a) =>
+    a.classList.toggle("ativo", a.dataset.rota === nome));
+  document.body.classList.remove("menu-aberto");
+}
+
+async function mostrar() {
+  const { nome, args } = rotaAtual();
+  try {
+    if (nome === "ler") {
+      await abrirLeitor(args[0], args[1], Number(args[2]));
+      return;
+    }
+    fecharLeitor();
+    marcarMenu(nome);
+    const filtro = busca.value.trim();
+    if (nome === "manga") {
+      const desenhar = async () => {
+        conteudo.innerHTML = await telaManga(args[0]);
+        ligarManga(conteudo, args[0], desenhar);
+      };
+      await desenhar();
+    } else if (nome === "biblioteca") {
+      conteudo.innerHTML = await telaBiblioteca(filtro);
+    } else if (nome === "historico") {
+      conteudo.innerHTML = await telaHistorico(filtro);
+    } else {
+      conteudo.innerHTML = await telaInicio(filtro);
+    }
+    window.scrollTo(0, 0);
+  } catch (erro) {
+    fecharLeitor();
+    console.error(erro);
+    conteudo.innerHTML = `<p class="vazio">Não deu para abrir isso. O leitor ainda está rodando?<br>
+      <small>${esc(erro.message)}</small></p>`;
+  }
+}
+
+let espera;
+busca.addEventListener("input", () => {
+  clearTimeout(espera);
+  espera = setTimeout(() => {
+    const { nome } = rotaAtual();
+    if (nome === "manga" || nome === "ler") location.hash = "#/";
+    else mostrar();
+  }, 150);
+});
+
+document.getElementById("abrir-menu").addEventListener("click", () =>
+  document.body.classList.toggle("menu-aberto"));
+
+// Volta para a aba: relê as pastas (a fila de tradução pode ter terminado páginas novas).
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") api.esquecer();
+});
+
+window.addEventListener("hashchange", mostrar);
+mostrar();

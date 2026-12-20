@@ -1,0 +1,126 @@
+// Acesso ao servidor local e ao que fica salvo no navegador (histórico, biblioteca, ajustes).
+
+const CHAVE = {
+  historico: "leitor.historico",   // { [mangaId]: { cap, pagina, total, quando } }
+  lidos: "leitor.lidos",           // { [mangaId]: [nomeDoCap, ...] }
+  biblioteca: "leitor.biblioteca", // [mangaId, ...]
+  ajustes: "leitor.ajustes",
+};
+
+export const AJUSTES_PADRAO = Object.freeze({
+  modo: "pagina",        // "pagina" | "cascata"
+  direcao: "ltr",        // "ltr" | "rtl"
+  ajuste: "altura",      // "largura" | "altura" | "original"
+  idioma: "pt",          // "pt" | "original"
+  painel: true,
+});
+
+function ler(chave, padrao) {
+  try {
+    const bruto = localStorage.getItem(chave);
+    return bruto ? JSON.parse(bruto) : padrao;
+  } catch (erro) {
+    console.warn("Dado salvo inválido em", chave, erro);
+    return padrao;
+  }
+}
+
+function gravar(chave, valor) {
+  try {
+    localStorage.setItem(chave, JSON.stringify(valor));
+  } catch (erro) {
+    console.warn("Não deu para salvar", chave, erro);
+  }
+}
+
+async function pedir(url) {
+  const resposta = await fetch(url);
+  if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status} para ${url}`);
+  return resposta.json();
+}
+
+const cacheManga = new Map();
+
+export const api = {
+  mangas: () => pedir("/api/mangas"),
+  async manga(id) {
+    if (!cacheManga.has(id)) cacheManga.set(id, pedir(`/api/manga/${encodeURIComponent(id)}`));
+    try {
+      return await cacheManga.get(id);
+    } catch (erro) {
+      cacheManga.delete(id);
+      throw erro;
+    }
+  },
+  esquecer: () => cacheManga.clear(),
+};
+
+export function urlImagem(relativo) {
+  return "/img/" + relativo.split("/").map(encodeURIComponent).join("/");
+}
+
+export function urlPagina(mangaId, cap, pagina, idioma) {
+  const pasta = idioma === "pt" && pagina.traduzida ? "traduzidas_ptbr" : "originais";
+  return urlImagem(`${mangaId}/${cap}/${pasta}/${pagina.arquivo}`);
+}
+
+export const historico = {
+  todos: () => ler(CHAVE.historico, {}),
+  de: (mangaId) => ler(CHAVE.historico, {})[mangaId] || null,
+  marcar(mangaId, cap, pagina, total) {
+    const atual = ler(CHAVE.historico, {});
+    gravar(CHAVE.historico, { ...atual, [mangaId]: { cap, pagina, total, quando: Date.now() } });
+    if (pagina >= total - 1) lidos.marcar(mangaId, cap);
+  },
+};
+
+export const lidos = {
+  de: (mangaId) => new Set(ler(CHAVE.lidos, {})[mangaId] || []),
+  marcar(mangaId, cap) {
+    const atual = ler(CHAVE.lidos, {});
+    const lista = atual[mangaId] || [];
+    if (lista.includes(cap)) return;
+    gravar(CHAVE.lidos, { ...atual, [mangaId]: [...lista, cap] });
+  },
+  alternar(mangaId, cap) {
+    const atual = ler(CHAVE.lidos, {});
+    const lista = atual[mangaId] || [];
+    const nova = lista.includes(cap) ? lista.filter((c) => c !== cap) : [...lista, cap];
+    gravar(CHAVE.lidos, { ...atual, [mangaId]: nova });
+  },
+};
+
+export const biblioteca = {
+  ids: () => ler(CHAVE.biblioteca, []),
+  tem: (id) => ler(CHAVE.biblioteca, []).includes(id),
+  alternar(id) {
+    const lista = ler(CHAVE.biblioteca, []);
+    gravar(CHAVE.biblioteca, lista.includes(id) ? lista.filter((x) => x !== id) : [...lista, id]);
+  },
+};
+
+export const ajustes = {
+  ler: () => ({ ...AJUSTES_PADRAO, ...ler(CHAVE.ajustes, {}) }),
+  mudar(campo, valor) {
+    const novos = { ...ajustes.ler(), [campo]: valor };
+    gravar(CHAVE.ajustes, novos);
+    return novos;
+  },
+};
+
+// Texto vindo de pastas e info.json entra na página sempre escapado.
+export function esc(texto) {
+  return String(texto ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+export function haQuanto(ms) {
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 1) return "agora";
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "ontem" : `há ${d} dias`;
+}
