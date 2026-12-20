@@ -1,6 +1,6 @@
 """Leitor dos capítulos traduzidos: um servidor local que abre no navegador.
 
-Lê capitulos_baixados/<mangá>/Cap N/{originais,traduzidas_ptbr} e mostra a biblioteca,
+Lê capitulos_baixados/<mangá>/Cap N/{originais,traduzidas_ptbr} (ou páginas soltas em Cap N) e mostra a biblioteca,
 a página de cada mangá e o leitor. Só atende o próprio computador (127.0.0.1).
 
     python leitor.py            # abre http://127.0.0.1:8765
@@ -65,9 +65,18 @@ def _imagens(pasta: Path) -> list[str]:
 
 
 def _capitulos(manga: Path) -> list[dict]:
-    caps = [c for c in manga.iterdir() if c.is_dir() and (c / "originais").is_dir()]
+    caps = [c for c in manga.iterdir() if c.is_dir() and ((c / "originais").is_dir() or _imagens(c))]
     lista = []
     for cap in sorted(caps, key=_numero):
+        if not (cap / "originais").is_dir():
+            # Capítulo já em português, com as páginas soltas na pasta do capítulo
+            soltas = _imagens(cap)
+            lista.append({
+                "nome": cap.name, "numero": _numero(cap), "solta": True,
+                "paginas": [{"arquivo": n, "traduzida": True, "solta": True} for n in soltas],
+                "total": len(soltas), "traduzidas": len(soltas),
+            })
+            continue
         originais = _imagens(cap / "originais")
         traduzidas = set(_imagens(cap / "traduzidas_ptbr"))
         lista.append({
@@ -98,7 +107,8 @@ def _capa(manga: Path, caps: list[dict]) -> str | None:
             return f"{manga.name}/{nome}"
     for cap in caps:
         if cap["paginas"]:
-            return f"{manga.name}/{cap['nome']}/originais/{cap['paginas'][0]['arquivo']}"
+            pasta = "" if cap.get("solta") else "originais/"
+            return f"{manga.name}/{cap['nome']}/{pasta}{cap['paginas'][0]['arquivo']}"
     return None
 
 

@@ -72,6 +72,7 @@ export function urlImagem(relativo) {
 }
 
 export function urlPagina(mangaId, cap, pagina, idioma) {
+  if (pagina.solta) return urlImagem(`${mangaId}/${cap}/${pagina.arquivo}`);   // capítulo com páginas soltas
   const pasta = idioma === "pt" && pagina.traduzida ? "traduzidas_ptbr" : "originais";
   return urlImagem(`${mangaId}/${cap}/${pasta}/${pagina.arquivo}`);
 }
