@@ -34,6 +34,9 @@ TAGS_PT = {
     "Video Games": "Videogames", "Office Workers": "Escritório", "Gyaru": "Gyaru",
     "Delinquents": "Delinquentes", "Superhero": "Super-herói", "Villainess": "Vilã",
     "Philosophical": "Filosófico", "Post-Apocalyptic": "Pós-apocalíptico",
+    "Adaptation": "Adaptação", "Web Comic": "Web comic", "Full Color": "Colorido",
+    "Long Strip": "Tira longa", "Official Colored": "Colorido oficial", "Oneshot": "One-shot",
+    "Doujinshi": "Doujinshi", "Award Winning": "Premiado", "Anthology": "Antologia",
 }
 
 log = logging.getLogger("mangadex_info")

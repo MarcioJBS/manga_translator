@@ -15,7 +15,7 @@
 }
 
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; }
+html, body { margin: 0; min-height: 100%; }
 body {
   background: var(--fundo);
   color: var(--texto);
@@ -197,3 +197,37 @@ h2.secao::before { content: ""; width: 4px; height: 18px; background: var(--mage
 .acao-cartao .selo { display: inline-block; white-space: normal; }
 .vazio ol { margin: 8px 0 0; padding-left: 20px; line-height: 1.8; }
 .vazio code { color: var(--ciano); }
+
+/* ---------- busca avançada ---------- */
+.filtros { background: var(--painel); border: 1px solid var(--borda-2); border-radius: var(--raio);
+  padding: 10px 14px; margin-bottom: 18px; }
+.filtros summary { cursor: pointer; color: var(--ciano); font-weight: 600; }
+.filtros[open] summary { margin-bottom: 10px; }
+.grupo-filtro { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.grupo-filtro > span { font-size: 12px; color: var(--apagado); text-transform: uppercase; letter-spacing: .6px; }
+.grupo-filtro .chips { margin: 0; }
+
+/* ---------- conquistas ---------- */
+.nivel { display: flex; gap: 24px; align-items: center; background: var(--painel);
+  border: 1px solid var(--borda); border-radius: 12px; padding: 22px 26px;
+  box-shadow: inset 0 0 40px rgba(255, 43, 214, .08); }
+.nivel-num { display: flex; flex-direction: column; align-items: center; min-width: 96px; }
+.nivel-num span { font-size: 12px; letter-spacing: 3px; color: var(--apagado); }
+.nivel-num strong { font-size: 56px; line-height: 1; color: var(--magenta); text-shadow: 0 0 18px rgba(255, 43, 214, .45); }
+.nivel-meio { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.nivel-xp { color: var(--texto); }
+.barra.grossa { height: 10px; border-radius: 5px; }
+.barra.grossa i { background: linear-gradient(90deg, var(--magenta), var(--ciano)); }
+.nivel-conta { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; color: var(--apagado); }
+.nivel-conta b { color: var(--verde); font-weight: 700; }
+.emblemas { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.emblema { display: flex; gap: 14px; align-items: center; background: var(--painel);
+  border: 1px solid var(--borda-2); border-radius: var(--raio); padding: 14px; opacity: .55; }
+.emblema.ganho { opacity: 1; border-color: var(--verde-2); box-shadow: 0 0 0 1px rgba(54, 212, 139, .25); }
+.emblema .icone { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: var(--superficie); border: 1px solid var(--borda); font-size: 18px; color: var(--apagado); }
+.emblema.ganho .icone { color: var(--verde); border-color: var(--verde-2); }
+.emblema .titulo { font-weight: 600; }
+.emblema .sub { font-size: 12px; color: var(--apagado); }
+.emblema .sub.ok { color: var(--verde); }
+.emblema .barra { margin: 6px 0 2px; }

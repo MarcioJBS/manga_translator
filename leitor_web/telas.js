@@ -1,5 +1,6 @@
 // Telas fora do leitor: Início, Biblioteca, Histórico e a página de cada mangá.
 import { api, biblioteca, esc, haQuanto, historico, lidos, urlImagem } from "./dados.js";
+import { aplicarFiltros, htmlFiltros, htmlRecomendacoes } from "./extras.js";
 
 const linkLer = (id, cap, pagina = 0) =>
   `#/ler/${encodeURIComponent(id)}/${encodeURIComponent(cap)}/${pagina + 1}`;
@@ -50,18 +51,21 @@ const filtrar = (mangas, busca) =>
   mangas.filter((m) => `${m.titulo} ${m.titulo_original}`.toLowerCase().includes(busca.toLowerCase()));
 
 export async function telaInicio(busca) {
-  const mangas = filtrar(await api.mangas(), busca);
-  if (!mangas.length) {
+  const todas = filtrar(await api.mangas(), busca);
+  if (!todas.length) {
     return busca
       ? `<p class="vazio">Nada encontrado para “${esc(busca)}”.</p>`
       : `<p class="vazio">Nenhum mangá em capitulos_baixados ainda.</p>`;
   }
-  const continuar = comHistorico(mangas).slice(0, 4);
+  const continuar = comHistorico(todas).slice(0, 4);
+  const mangas = aplicarFiltros(todas);
   return `
     ${continuar.length ? `<h2 class="secao">Continuar lendo</h2>
       <div class="linhas">${continuar.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>` : ""}
     <h2 class="secao">Todos os mangás</h2>
-    <div class="grade">${mangas.map(cartao).join("")}</div>`;
+    ${htmlFiltros(todas)}
+    ${mangas.length ? `<div class="grade">${mangas.map(cartao).join("")}</div>`
+      : `<p class="vazio">Nenhum mangá com esses filtros.</p>`}`;
 }
 
 export async function telaBiblioteca(busca) {
@@ -165,7 +169,8 @@ export async function telaManga(id) {
     <h2 class="secao">Capítulos <span class="num" style="color:var(--apagado);font-size:14px">${m.capitulos.length}</span></h2>
     <div class="capitulos">
       ${m.capitulos.map((c) => linhaCap(m, c, lidosAqui.has(c.nome), h)).join("")}
-    </div>`;
+    </div>
+    ${await htmlRecomendacoes(m)}`;
 }
 
 // Cliques da página do mangá (biblioteca e marcar como lido) sem recarregar dados.
