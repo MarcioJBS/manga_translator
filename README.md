@@ -1,7 +1,13 @@
 # Manga Translator
 
-Baixa capítulos do MangaDex e traduz as páginas do inglês para o português do Brasil,
-apagando o texto original e escrevendo a tradução no lugar, no estilo das scans nacionais.
+Este projeto é para quem lê mangá em português e sofre com o fechamento constante das scans:
+traduções que desaparecem, ou obras que simplesmente nunca foram traduzidas.
+
+Por isso uso inteligência artificial para traduzir as páginas: o programa apaga o texto
+original e escreve a tradução no lugar, em português do Brasil, no estilo das scans nacionais.
+
+Para mim, a utilidade é baixar as obras que eu quero de forma fácil e automática e guardá-las
+no meu computador, para ler quando quiser. Fique à vontade para baixar, usar e alterar como achar melhor.
 
 ## Duas partes, uma pasta em comum
 
