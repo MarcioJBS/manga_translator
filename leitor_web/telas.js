@@ -72,11 +72,46 @@ export async function telaBiblioteca(busca) {
     : `<p class="vazio">Sua biblioteca está vazia. Na página de um mangá, clique em “Adicionar à biblioteca”.</p>`);
 }
 
+const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
+
+// Uma linha por mangá: a leitura mais recente no MangaDex e quantos capítulos ao todo.
+function linhasMangaDex(itens, mangas, busca) {
+  const locais = new Map(mangas.filter((m) => m.mangadex_id).map((m) => [m.mangadex_id, m.id]));
+  const porManga = new Map();
+  for (const h of itens) {
+    const chave = h.manga_id || h.capitulo_id;
+    const atual = porManga.get(chave);
+    porManga.set(chave, atual ? { ...atual, total: atual.total + 1 } : { ...h, total: 1 });
+  }
+  return [...porManga.values()]
+    .filter((h) => (h.manga_titulo || "").toLowerCase().includes(busca.toLowerCase()))
+    .map((h) => {
+      const local = locais.get(h.manga_id);
+      const link = local ? linkObra(local) : `https://mangadex.org/title/${esc(h.manga_id)}`;
+      return `<a class="linha" href="${link}" ${local ? "" : 'target="_blank" rel="noopener"'}>
+        ${h.capa_url ? `<img src="${esc(h.capa_url)}" alt="" loading="lazy">` : ""}
+        <div class="meio">
+          <div class="titulo">${esc(h.manga_titulo || "Mangá removido do MangaDex")}</div>
+          <div class="sub">Último: Cap ${esc(h.numero || "?")}${h.titulo_cap ? ` · ${esc(h.titulo_cap)}` : ""}
+            · <span class="num">${h.total}</span> cap(s) lidos${local ? " · <span style=\"color:var(--verde)\">baixado</span>" : ""}</div>
+        </div>
+        <span class="quando">${dataCurta(h.lido_em)}</span>
+      </a>`;
+    }).join("");
+}
+
 export async function telaHistorico(busca) {
-  const itens = comHistorico(filtrar(await api.mangas(), busca));
-  return `<h2 class="secao">Histórico de leitura</h2>` + (itens.length
+  const mangas = await api.mangas();
+  const itens = comHistorico(filtrar(mangas, busca));
+  const md = await api.historicoMangaDex(true).catch((erro) => ({ itens: [], erro: erro.message }));
+  const linhasMd = linhasMangaDex(md.itens, mangas, busca);
+  return `<h2 class="secao">Lido aqui</h2>` + (itens.length
     ? `<div class="linhas">${itens.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>`
-    : `<p class="vazio">Você ainda não leu nenhum capítulo.</p>`);
+    : `<p class="vazio">Você ainda não leu nenhum capítulo no app.</p>`)
+    + `<h2 class="secao">Lido no MangaDex <span class="num" style="color:var(--apagado);font-size:13px">cópia salva no seu computador</span></h2>`
+    + (md.erro ? `<p class="vazio">${esc(md.erro)}</p>` : "")
+    + (linhasMd ? `<div class="linhas">${linhasMd}</div>`
+      : `<p class="vazio">Nada ainda. Conecte a conta em “Seguidos no MangaDex” e o histórico é salvo aqui.</p>`);
 }
 
 function seloCap(c) {

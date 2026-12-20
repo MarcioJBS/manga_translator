@@ -32,6 +32,7 @@ function cartao(m) {
         ? `<img src="${esc(m.capa_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</a>
     <div class="titulo">${esc(m.titulo)}</div>
     <div class="sub">${esc(m.leitura || "Sem status")}${m.status ? ` · ${esc(m.status)}` : ""}</div>
+    ${m.fora_da_conta ? `<span class="selo nada">Não está mais na conta</span>` : ""}
     <div class="acao-cartao">${acao}</div>
   </div>`;
 }
@@ -40,8 +41,8 @@ export async function telaMangaDex(busca, atualizar) {
   const dados = await api.seguidos(atualizar);
   const topo = `<div class="titulo-tela"><h2 class="secao">Seguidos no MangaDex</h2>
     ${dados.configurado ? `<button class="botao contorno mini" id="atualizar-md">Atualizar</button>` : ""}</div>`;
-  if (!dados.configurado) return topo + COMO_CONFIGURAR;
-  if (dados.erro) return topo + `<p class="vazio">${esc(dados.erro)}</p>`;
+  if (!dados.configurado && !dados.mangas.length) return topo + COMO_CONFIGURAR;
+  const aviso = dados.erro ? `<p class="vazio">${esc(dados.erro)}</p>` : "";
   const termo = busca.toLowerCase();
   const lista = dados.mangas
     .filter((m) => filtroStatus === "Todos" || m.leitura === filtroStatus)
@@ -50,7 +51,7 @@ export async function telaMangaDex(busca, atualizar) {
     const n = s === "Todos" ? dados.mangas.length : dados.mangas.filter((m) => m.leitura === s).length;
     return `<button class="chip ${s === filtroStatus ? "ligado" : ""}" data-status="${s}">${s} <span class="num">${n}</span></button>`;
   }).join("");
-  return `${topo}<div class="chips">${chips}</div>` + (lista.length
+  return `${topo}${aviso}<div class="chips">${chips}</div>` + (lista.length
     ? `<div class="grade">${lista.map(cartao).join("")}</div>`
     : `<p class="vazio">Nenhum mangá aqui.</p>`);
 }

@@ -53,6 +53,8 @@ export const api = {
     }
   },
   esquecer: () => cacheManga.clear(),
+  historicoMangaDex: (sincronizar = false) =>
+    pedir(`/api/mangadex/historico${sincronizar ? "?sincronizar=1" : ""}`),
   seguidos: (atualizar = false) => pedir(`/api/mangadex/seguidos${atualizar ? "?atualizar=1" : ""}`),
   async baixar(id) {
     const resposta = await fetch("/api/mangadex/baixar", {

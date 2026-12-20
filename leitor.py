@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
 
+import memoria_mangadex as memoria
 from mangadex_conta import ContaMangaDex, ErroConta
 from mangadex_dl import API_BASE, API_TIMEOUT
 
@@ -115,6 +116,7 @@ def resumo_manga(manga: Path, com_paginas: bool = False) -> dict:
         "tags": [t for t in info.get("tags", []) if isinstance(t, str)],
         "ano": info.get("ano", ""),
         "status": info.get("status", ""),
+        "mangadex_id": info.get("mangadex_id", ""),
         "capa": _capa(manga, caps if com_paginas else _capitulos(manga)),
         "capitulos": caps,
     }
@@ -155,14 +157,19 @@ def locais_por_mangadex() -> dict[str, str]:
 
 
 def seguidos_do_mangadex(atualizar: bool) -> dict:
-    if not CONTA.configurada():
+    """Seguidos da conta, salvos em dados_usuario; sem conta ou sem internet, a cópia salva."""
+    erro = ""
+    if CONTA.configurada():
+        try:
+            mangas = memoria.salvar_seguidos(CONTA, CONTA.seguidos(atualizar))
+        except ErroConta as e:
+            erro, mangas = f"{e} Mostrando a cópia salva.", memoria.ler_seguidos()
+    else:
+        mangas = memoria.ler_seguidos()
+    if not CONTA.configurada() and not mangas:
         return {"configurado": False, "mangas": []}
-    try:
-        mangas = CONTA.seguidos(atualizar)
-    except ErroConta as e:
-        return {"configurado": True, "erro": str(e), "mangas": []}
     locais = locais_por_mangadex()
-    return {"configurado": True, "mangas": [
+    return {"configurado": CONTA.configurada(), "erro": erro, "mangas": [
         {**m, "local": locais.get(m["mangadex_id"]), "na_fila": na_fila(m["mangadex_id"])}
         for m in mangas]}
 
@@ -204,6 +211,12 @@ class Leitor(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ESTATICOS), **kwargs)
 
+    def end_headers(self):
+        # arquivos do app (html/js/css): o navegador confere se mudaram a cada abertura
+        if "Cache-Control" not in "".join(h.decode("latin-1") for h in getattr(self, "_headers_buffer", [])):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def log_message(self, formato, *args):  # sem uma linha por imagem no terminal
         log.debug(formato, *args)
 
@@ -219,6 +232,14 @@ class Leitor(SimpleHTTPRequestHandler):
                 return self._json(resumo_manga(manga, com_paginas=True))
             if rota.startswith("/img/"):
                 return self._imagem(rota[len("/img/"):])
+            if rota == "/api/mangadex/historico":
+                sincronizar = parse_qs(urlparse(self.path).query).get("sincronizar") == ["1"]
+                return self._json(memoria.historico(CONTA, sincronizar))
+            if rota.startswith("/capa-md/") and rota.endswith(".jpg"):
+                capa = memoria.caminho_capa(rota[len("/capa-md/"):-len(".jpg")])
+                if capa is None or not capa.is_file():
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                return self._arquivo(capa)
             if rota == "/api/mangadex/seguidos":
                 atualizar = parse_qs(urlparse(self.path).query).get("atualizar") == ["1"]
                 return self._json(seguidos_do_mangadex(atualizar))
@@ -255,6 +276,9 @@ class Leitor(SimpleHTTPRequestHandler):
         arquivo = caminho_seguro(relativo)
         if arquivo is None:
             return self.send_error(HTTPStatus.NOT_FOUND, "Imagem nao encontrada")
+        return self._arquivo(arquivo)
+
+    def _arquivo(self, arquivo: Path) -> None:
         corpo = arquivo.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mimetypes.guess_type(arquivo.name)[0] or "image/jpeg")

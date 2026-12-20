@@ -108,6 +108,9 @@ class ContaMangaDex:
                            "username": cred.usuario, "password": cred.senha})
         return self._acesso
 
+    def get(self, caminho: str, params: dict | None = None) -> dict:
+        return self._get(caminho, params)
+
     def _get(self, caminho: str, params: dict | None = None) -> dict:
         try:
             resp = self.sessao.get(f"{API_BASE}{caminho}", params=params, timeout=API_TIMEOUT,

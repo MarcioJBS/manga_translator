@@ -1,6 +1,7 @@
 # Chaves da API: nunca sobem
 gemini_keys.txt
 mangadex_conta.txt
+dados_usuario/
 *.key
 .env
 
