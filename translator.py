@@ -16,7 +16,7 @@ from PIL import Image
 from simple_lama_inpainting import SimpleLama
 
 from config import CONFIG
-from limpeza import carregar_protegidas, limpar_pagina
+from limpeza import Bloco, carregar_protegidas, limpar_pagina
 from tipografia import caminhos_etapas, renderizar_json
 
 log = logging.getLogger(__name__)
@@ -26,15 +26,41 @@ PROMPT = (
     "Você é um tradutor profissional de mangás para Português do Brasil (PT-BR). "
     "Localize SOMENTE estes textos: falas dentro de balões e textos narrativos dentro de "
     "caixas retangulares. "
-    "IGNORE completamente efeitos sonoros e onomatopeias (batidas, passos, sons como "
-    "'tup', 'vrum', 'tum', 'clique'), mesmo que estejam em japonês ou inglês: não os inclua. "
+    "IGNORE completamente efeitos sonoros e onomatopeias escritos em japonês (kana ou kanji, "
+    "soltos na arte), logotipos e títulos de capa, e nomes de autor e editora: não os inclua. "
+    "Onomatopeias e sons escritos em letras do nosso alfabeto DENTRO de um balão (ex.: "
+    "'SNORE', 'SIGH', 'GULP') entram como um item e viram onomatopeia brasileira de scan "
+    "(ex.: SNORE -> 'SNIF SNIF', SIGH -> 'AFF', GULP -> 'GLUP'); se o som já funciona em "
+    "português (ex.: 'CRACK'), mantenha. "
+    "Interjeições como nas scans brasileiras: HUH? -> 'HÃ?', HEY -> 'EI', WHAT?! -> 'QUÊ?!', "
+    "UGH -> 'ARGH', WOW -> 'UAU', CRAP/DAMN -> 'DROGA'. "
+    "Notas de tradução da scan em inglês fora dos balões (ex.: 'SFX: KACHI!') também são um "
+    "item: traduza a onomatopeia ('SFX: CLIQUE!'). "
     "Traduza as falas e narrações que estiverem em inglês. "
+    "Cada balão e cada caixa de narração é UM item separado: nunca junte num item só "
+    "textos de balões diferentes, mesmo que sejam da mesma pessoa e estejam colados. "
+    "Uma frase pode continuar de um balão para o seguinte (o texto termina sem pontuação, "
+    "ex.: '...THE TEST IN' e o próximo balão continua 'FIRST PERIOD IS ALREADY OVER!'). "
+    "Nesse caso traduza a frase INTEIRA junta e divida a tradução entre os balões na "
+    "ordem de leitura (direita para a esquerda, de cima para baixo), cada parte terminando "
+    "num ponto natural (ex.: 'O QUE VOCÊ ESTÁ FAZENDO AÍ? A PROVA DO' + 'PRIMEIRO "
+    "PERÍODO JÁ ACABOU!'); nunca traduza os pedaços como frases soltas. "
+    "O título do capítulo em inglês (ex.: 'Program.2' e o nome do capítulo) também é "
+    "traduzido; partes com letra ou fundo diferentes são itens separados (ex.: 'Program.2' "
+    "em letra branca sobre o desenho e o nome numa faixa branca = dois itens). "
+    "Créditos da scan (ex.: 'TRANSLATED BY ...') não entram. "
     "Para cada texto, retorne um objeto com:\n"
     '- "original": o texto como aparece na imagem.\n'
     '- "box_2d": [ymin, xmin, ymax, xmax] normalizados de 0 a 1000 cobrindo TODAS as letras '
     "desse texto (nenhuma letra pode ficar fora da caixa), sem incluir a borda do balão "
     "ou da caixa.\n"
-    '- "translation": tradução natural em PT-BR, mantendo o tom e o estilo da fala.\n'
+    '- "translation": tradução natural em PT-BR, como numa scanlation brasileira: '
+    "pelo sentido e não palavra por palavra, curta como a original, no tom de quem fala "
+    "(gírias e informalidade de jovem quando for o caso), com o gênero certo de quem fala e "
+    "de com quem fala (olhe os personagens no quadro). Mantenha nomes próprios e "
+    "honoríficos (-san, -kun, senpai). Mantenha números e símbolos como no original "
+    "(ex.: '¥2,000' vira '¥2.000'); a palavra YEN vira IENES ('500 YEN' -> '500 IENES'). "
+    "Use \"...\" para reticências.\n"
     "Nunca repita o original em inglês ou japonês na tradução. "
     "Retorne APENAS o array JSON puro."
 )
@@ -42,7 +68,7 @@ PROMPT = (
 CJK_REMINDER = (
     "\nATENÇÃO: traduza para português TODOS os textos listados (balões e caixas de narração), "
     "inclusive os que estão em inglês. Não deixe nada em inglês ou japonês. "
-    "Não inclua efeitos sonoros."
+    "Não inclua efeitos sonoros em japonês."
 )
 
 BLOCKS_SCHEMA = types.Schema(
@@ -63,12 +89,38 @@ BLOCKS_SCHEMA = types.Schema(
 
 KEY_ERROR_MARKERS = ("429", "RESOURCE_EXHAUSTED")
 INVALID_KEY_MARKERS = ("API_KEY_INVALID", "PERMISSION_DENIED")
-MODEL_ERROR_MARKERS = ("503", "UNAVAILABLE", "404", "NOT_FOUND")
+MODEL_ERROR_MARKERS = ("503", "UNAVAILABLE")
+MODEL_NOT_FOUND_MARKERS = ("404", "NOT_FOUND")
+SOBRECARGA_TENTATIVAS = 12  # 503: tenta o mesmo modelo até 12 vezes (nunca cai para um inferior)
+SOBRECARGA_ESPERA = 5.0     # segundos de espera (x1, x2...) entre essas tentativas...
+SOBRECARGA_ESPERA_MAX = 60.0  # ...até no máximo 1 minuto cada
 RPM_LIMIT = 5  # plano gratuito, por chave e modelo
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]")
 _HAS_LETTER_RE = re.compile(r"[A-Za-z\u00C0-\u024F]")
+_TEM_CONTEUDO_RE = re.compile(r"[^\W_]")   # letra ou número de qualquer língua
+
+
+COR_PAGINA = 25  # saturação p90 (0-255) acima disso = página colorida (capa, página de abertura)
+
+
+def _pagina_colorida(image_path: Path | str) -> bool:
+    hsv = np.asarray(Image.open(image_path).convert("HSV"))
+    return float(np.percentile(hsv[..., 1], 90)) > COR_PAGINA
+
+
+def _original_japones(bloco: dict) -> bool:
+    """Em página colorida, texto em japonês é logotipo ou título de capa: não se apaga.
+    (As scans de origem estão em inglês; o Gemini às vezes "traduz" o logo da capa.)
+    Em página P&B fica valendo: lá é texto de tela, que ganha legenda embaixo."""
+    return bool(_CJK_RE.search(bloco["original"]))
+
+
+def _so_pontuacao(bloco: dict) -> bool:
+    """Balão só com "...", "!!", "?": não há o que traduzir e o desenho original
+    (pontos em pé, exclamações grandes) é melhor que o redesenhado. Fica intacto."""
+    return not _TEM_CONTEUDO_RE.search(bloco["original"] or bloco["translation"])
 
 
 class TranslationError(RuntimeError):
@@ -175,7 +227,9 @@ def _count_problems(blocks: list[dict]) -> int:
         tr = b["translation"]
         if _CJK_RE.search(tr):
             n += 1
-        elif b["original"] and _HAS_LETTER_RE.search(tr) and b["original"].upper() == tr.upper():
+        # Palavra solta igual ao original é normal ("AH...", "CRACK"): não conta
+        elif len(b["original"].split()) > 1 and _HAS_LETTER_RE.search(tr) \
+                and b["original"].upper() == tr.upper():
             n += 1
     return n
 
@@ -189,10 +243,14 @@ def _to_pixel_box(box: list[float], w: int, h: int) -> tuple[int, int, int, int]
     return x1, y1, x2, y2
 
 
-def _areas_unicas(areas: list) -> list:
-    """Dois textos no mesmo balão não podem escrever na mesma área: essa área é descartada."""
-    cont = Counter(a for a in areas if a is not None)
-    return [a if a is not None and cont[a] == 1 else None for a in areas]
+def _areas_unicas(blocos: list[Bloco]) -> list[Bloco]:
+    """Dois textos no mesmo balão não podem escrever na mesma área: essa área é descartada
+    (cada um escreve sobre o próprio texto original)."""
+    cont = Counter(b.area for b in blocos if b.area is not None)
+    for b in blocos:
+        if b.area is not None and cont[b.area] > 1:
+            b.area = None
+    return blocos
 
 
 class MangaTranslator:
@@ -203,29 +261,34 @@ class MangaTranslator:
             raise ValueError("Nenhuma chave da API Gemini foi fornecida.")
         self.pool = KeyPool(keys)
         self.models = models
-        self._model_idx = 0
+        self._inexistentes: set[str] = set()   # modelos que deram 404 (não voltam)
         self._model_lock = threading.Lock()
         self._clients = {k: genai.Client(api_key=k) for k in keys}
         self.lama = get_lama()
         self._lama_lock = threading.Lock()
 
-    def _current_model(self) -> str:
+    def _modelos_validos(self) -> list[str]:
         with self._model_lock:
-            return self.models[self._model_idx]
-
-    def _rotate_model(self) -> None:
-        with self._model_lock:
-            self._model_idx = (self._model_idx + 1) % len(self.models)
+            validos = [m for m in self.models if m not in self._inexistentes]
+        if not validos:
+            raise TranslationError("Nenhum modelo Gemini configurado existe (todos deram 404).")
+        return validos
 
     def _chamar(self, image_path: Path | str, extra: str = "") -> list[dict]:
-        """Uma chamada ao Gemini, com rodízio de chaves e modelos em caso de erro."""
+        """Uma chamada ao Gemini, com rodízio de chaves e modelos em caso de erro.
+
+        Toda chamada começa pelo melhor modelo (o primeiro da lista). Sobrecarga (503) é
+        passageira: espera e tenta o mesmo modelo de novo (com só o flash configurado,
+        nunca cai para um modelo inferior; se não voltar, a página falha e fica a original)."""
         img = Image.open(image_path).convert("RGB")
-        max_attempts = max(len(self.pool.keys) * len(self.models), 6)
+        max_attempts = max(len(self.pool.keys) * len(self.models), 6) + SOBRECARGA_TENTATIVAS
         last_error: Exception | None = None
+        idx, sobrecargas = 0, 0
 
         for _ in range(max_attempts):
             key = self.pool.acquire()
-            model = self._current_model()
+            modelos = self._modelos_validos()
+            model = modelos[idx % len(modelos)]
             try:
                 t0 = time.perf_counter()
                 response = self._clients[key].models.generate_content(
@@ -261,9 +324,24 @@ class MangaTranslator:
                 elif any(m in msg for m in INVALID_KEY_MARKERS):
                     self.pool.disable(key)
                     log.error("Chave ...%s inválida. Removida desta execução.", key[-4:])
+                elif any(m in msg for m in MODEL_NOT_FOUND_MARKERS):
+                    with self._model_lock:
+                        self._inexistentes.add(model)
+                    log.warning("Modelo %s não existe (%s). Usando o seguinte.", model, msg[:120])
                 elif any(m in msg for m in MODEL_ERROR_MARKERS):
-                    self._rotate_model()
-                    log.warning("Modelo %s indisponível (%s). Trocando modelo.", model, msg[:120])
+                    sobrecargas += 1
+                    if sobrecargas >= SOBRECARGA_TENTATIVAS:
+                        if len(modelos) == 1:
+                            last_error = e
+                            break
+                        idx, sobrecargas = idx + 1, 0
+                        log.warning("Modelo %s segue sobrecarregado. Usando o seguinte nesta página.",
+                                    model)
+                    else:
+                        espera = min(SOBRECARGA_ESPERA * sobrecargas, SOBRECARGA_ESPERA_MAX)
+                        log.warning("Modelo %s sobrecarregado. Tentando de novo em %.0fs (%d/%d).",
+                                    model, espera, sobrecargas, SOBRECARGA_TENTATIVAS)
+                        time.sleep(espera)
                 else:
                     raise
                 last_error = e
@@ -285,7 +363,7 @@ class MangaTranslator:
         return blocks
 
     def limpar(self, image_path: Path | str, blocks: list[dict]):
-        """Etapa 1. Devolve (imagem_limpa, blocos_validos, caixas, areas)."""
+        """Etapa 1. Devolve (imagem_limpa, blocos_validos, caixas, info_da_limpeza)."""
         img = np.asarray(Image.open(image_path).convert("RGB"))
         h, w = img.shape[:2]
 
@@ -302,7 +380,7 @@ class MangaTranslator:
         if protegidas:
             log.info("Áreas protegidas nesta página: %d", len(protegidas))
 
-        limpa, lama_mask, areas = limpar_pagina(img, boxes, protegidas)
+        limpa, lama_mask, info = limpar_pagina(img, boxes, protegidas)
 
         if lama_mask is not None and lama_mask.any():
             t0 = time.perf_counter()
@@ -311,7 +389,7 @@ class MangaTranslator:
             limpa = np.asarray(res.convert("RGB"))
             log.info("LaMa: %.1fs (fundo com arte)", time.perf_counter() - t0)
 
-        return limpa, validos, boxes, _areas_unicas(areas)
+        return limpa, validos, boxes, _areas_unicas(info)
 
     def translate_page(self, image_path: Path | str, output_path: Path | str) -> int:
         """Traduz uma página nas duas etapas e grava os intermediários.
@@ -319,15 +397,18 @@ class MangaTranslator:
         etapas/<nome>_limpa.png  imagem sem texto original
         etapas/<nome>.json       blocos com traducao, caixa e area (editável)
         """
-        blocks = self.detectar(image_path)
+        blocks = [b for b in self.detectar(image_path)
+                  if not _so_pontuacao(b)]
+        if _pagina_colorida(image_path):
+            blocks = [b for b in blocks if not _original_japones(b)]
         for b in blocks:
             log.debug("bloco: %r -> %r", b["original"], b["translation"])
 
-        limpa, validos, boxes, areas = self.limpar(image_path, blocks)
+        limpa, validos, boxes, info = self.limpar(image_path, blocks)
 
-        # Mantém cada bloco junto com a sua caixa e a sua área.
+        # Mantém cada bloco junto com a sua caixa e o que a limpeza achou dele.
         pares = [
-            (b, box, a) for b, box, a in zip(validos, boxes, areas)
+            (b, box, i) for b, box, i in zip(validos, boxes, info)
             if not _CJK_RE.search(b["translation"])
         ]
 
@@ -340,9 +421,12 @@ class MangaTranslator:
                 "original": b["original"],
                 "traducao": b["translation"],
                 "caixa": list(box),
-                "area": list(a) if a else None,
+                "texto": list(i.texto),
+                "area": list(i.area) if i.area else None,
+                "altura_letra": i.altura_letra,
+                "fundo_arte": i.fundo_arte,
             }
-            for b, box, a in pares
+            for b, box, i in pares
         ]}
         json_path.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
 

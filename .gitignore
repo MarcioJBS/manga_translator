@@ -1,0 +1,22 @@
+# Chaves da API: nunca sobem
+gemini_keys.txt
+*.key
+.env
+
+# Ambiente e cache do Python
+venv/
+__pycache__/
+*.pyc
+
+# Páginas de mangá (material de terceiros) e saídas de teste
+capitulos_baixados/
+paginas_teste/
+teste_saida/
+traduzidas premium/
+*.log
+
+# Editor e sistema
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

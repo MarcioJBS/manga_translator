@@ -1,0 +1,8 @@
+customtkinter==6.0.0
+google-genai==3.3.0
+simple-lama-inpainting==0.1.0
+opencv-python==5.0.0.93
+numpy==2.4.6
+pillow==13.0.0
+requests==2.34.2
+urllib3==2.8.0
