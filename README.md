@@ -46,23 +46,29 @@ copie `app/mangadex_conta.exemplo.txt` para `app/mangadex_conta.txt` e preencha.
 
 ## Uso
 
-**App (Tobi Manga's)**
-- **Abrir:** `ler.bat` — janela própria (Edge ou Chrome), com biblioteca, histórico,
-  conquistas, página de cada mangá e leitor em página única ou cascata (tecla T troca
-  entre a tradução e o original). Capa, descrição e tags vêm de `capa.jpg` e `info.json`.
-- **Baixar do MangaDex:** `python app/baixar_serie.py <ID_DO_MANGA> [a partir do cap] [--idioma pt-br] [--traduzir]`
-  — só baixa; com `--traduzir`, chama o tradutor no fim.
-- **Baixar de hosts (Tsundoku, AstraToons):** `python app/baixar_host.py <endereço da obra> [--caps 1-10]`
+Abra o **Tobi Manga's** (`ler.bat`; no futuro, o `.exe`). Tudo é feito dentro do app, em janela
+própria (Edge ou Chrome):
 
-**Tradutor**
-- **Pasta inteira ou um capítulo:** `python tradutor/traduzir_pasta.py "capitulos_baixados/<mangá>" [--cap "Cap 2"]`
-  — traduz o que falta e continua de onde parou. No plano gratuito do Gemini, quando a
-  cota diária acaba em todas as chaves, ele espera a cota renovar e segue sozinho.
-- **Janela antiga:** `iniciar.bat` — cole o link do capítulo do MangaDex.
-- **Páginas soltas:** `python tradutor/teste_paginas.py pagina1.jpg pagina2.jpg`
+- **Biblioteca, histórico e conquistas**, página de cada mangá e leitor em página única ou
+  cascata (tecla T troca entre a tradução e o original).
+- **Guia Downloads:** o botão **+** recebe o link da obra (MangaDex, AstraToons ou Tsundoku),
+  baixa os capítulos com progresso e, no MangaDex, pode traduzir no fim.
 
-As páginas ficam em `capitulos_baixados/<mangá>/Cap N/originais` e
-`.../traduzidas_ptbr`, com os mesmos nomes de arquivo.
+As páginas ficam em `capitulos_baixados/<mangá>/Cap N/originais` e `.../traduzidas_ptbr`,
+com os mesmos nomes de arquivo.
+
+<details>
+<summary>Linha de comando (avançado)</summary>
+
+- Baixar do MangaDex: `python app/baixar_serie.py <ID_DO_MANGA> [a partir do cap] [--idioma pt-br] [--traduzir]`
+- Baixar de hosts: `python app/baixar_host.py <endereço da obra> [--caps 1-10]`
+- Traduzir uma pasta ou um capítulo: `python tradutor/traduzir_pasta.py "capitulos_baixados/<mangá>" [--cap "Cap 2"]`
+  (no plano gratuito do Gemini, quando a cota diária acaba em todas as chaves, ele espera a
+  cota renovar e segue sozinho)
+- Páginas soltas: `python tradutor/teste_paginas.py pagina1.jpg pagina2.jpg`
+- Janela antiga do tradutor: `iniciar.bat`
+
+</details>
 
 ### Personagens da série
 
