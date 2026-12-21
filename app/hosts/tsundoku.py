@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
@@ -35,6 +36,20 @@ class Tsundoku(Host):
                               capa=(img.get("src") or img.get("data-src") or "") if img else "",
                               tipo=tipo.get_text(strip=True) if tipo else ""))
         return obras
+
+    def obra_do_link(self, url: str) -> str:
+        """Aceita também o link de um capítulo (tsundoku.com.br/<obra>-cap-01/), que não diz a obra:
+        ela vem do link "todos os capítulos" da própria página do capítulo."""
+        caminho = urlparse(url).path.strip("/")
+        if not caminho or caminho.startswith("manga/"):
+            return super().obra_do_link(url)
+        sopa = BeautifulSoup(self.get(url).text, "html.parser")
+        link = sopa.select_one(".allc a[href]")
+        achado = _SLUG.search(urlparse(link["href"]).path) if link else None
+        if achado is None:
+            raise ErroHost("Não descobri de qual obra é esse link. Cole o endereço da página da obra "
+                           "(tsundoku.com.br/manga/...).")
+        return achado.group(1)
 
     def detalhes(self, obra_id: str) -> Detalhe:
         sopa = BeautifulSoup(self.get(f"{self.url}/manga/{obra_id}/").text, "html.parser")

@@ -37,16 +37,12 @@ def nome_de_pasta(texto: str) -> str:
 
 
 def de_url(url: str) -> tuple[Host, str]:
-    """https://astratoons.com/<slug>/ ou https://tsundoku.com.br/manga/<slug>/ -> (host, slug)."""
+    """Endereço da obra ou de um capítulo dela (AstraToons, Tsundoku) -> (host, slug da obra)."""
     dominio = urlparse(url).netloc.removeprefix("www.")
     host = next((h for h in HOSTS.values() if urlparse(h.url).netloc.removeprefix("www.") == dominio), None)
     if host is None:
         raise ErroHost(f"Site não suportado: {dominio}. Suportados: {', '.join(HOSTS)}")
-    partes = [p for p in urlparse(url).path.split("/") if p]
-    if not partes:
-        raise ErroHost("O endereço precisa ser o da página da obra.")
-    slug = partes[1] if partes[0] == "manga" and len(partes) > 1 else partes[0]
-    return host, slug
+    return host, host.obra_do_link(url)
 
 
 def escolher(capitulos: list[Capitulo], filtro: str | None) -> list[Capitulo]:

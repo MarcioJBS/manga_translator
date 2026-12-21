@@ -33,7 +33,7 @@ ESTATICOS = RAIZ / "leitor_web"
 PORTA = 8765
 IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 INFO_ARQUIVO = "info.json"          # opcional: título, descrição, tags, autor
-CAPAS = ("capa.jpg", "capa.png", "capa.webp")
+CAPAS = filas.CAPAS
 _NUMERO_CAP = re.compile(r"(\d+(?:\.\d+)?)")
 # Navegadores que abrem uma janela de app (sem abas nem barra de endereço)
 _NAVEGADORES_APP = (

@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from dataclasses import dataclass, field
+from urllib.parse import urlparse
 
 import requests
 
@@ -81,6 +82,8 @@ class Host:
                 self._ultimo = time.monotonic()
         if resp.status_code in (403, 503) and ("cf-chl" in resp.text or "Just a moment" in resp.text):
             raise ErroHost(f"{self.nome} está com proteção anti-robô (Cloudflare) ativa agora.")
+        if resp.status_code == 404:
+            raise ErroHost(f"Essa página não existe no {self.nome}: o endereço mudou ou a obra saiu do site.")
         if resp.status_code != 200:
             raise ErroHost(f"{self.nome} respondeu {resp.status_code}.")
         return resp
@@ -93,6 +96,16 @@ class Host:
 
     def cabecalhos_imagem(self) -> dict:
         return {"Referer": self.url + "/"}
+
+    def obra_do_link(self, url: str) -> str:
+        """Endereço colado (da obra ou de um capítulo) -> slug da obra.
+
+        Vale para /manga/<obra>/... e /<obra>/; um host com outro formato sobrescreve.
+        """
+        partes = [p for p in urlparse(url).path.split("/") if p]
+        if not partes:
+            raise ErroHost("O endereço precisa ser o da página da obra.")
+        return partes[1] if partes[0] == "manga" and len(partes) > 1 else partes[0]
 
     # ---- o que cada host implementa ----
     def listar(self, pagina: int = 1, busca: str = "") -> list[Obra]:

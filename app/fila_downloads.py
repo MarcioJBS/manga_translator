@@ -24,6 +24,7 @@ RAIZ = Path(__file__).resolve().parent
 LOGS = RAIZ / "logs"
 BIBLIOTECA = CONFIG.output_dir
 IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+CAPAS = ("capa.jpg", "capa.png", "capa.webp")   # os hosts gravam a capa no formato que o site serve
 CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 MODOS = ("pt-br", "traduzir", "auto")
 RECENTES_MAX = 12
@@ -167,9 +168,9 @@ def _traducao_no_disco(estado: dict) -> tuple[int, int]:
 
 def _capa(estado: dict) -> str | None:
     pasta = estado.get("pasta")
-    if pasta and (BIBLIOTECA / pasta / "capa.jpg").is_file():
-        return f"{pasta}/capa.jpg"
-    return None
+    if not pasta:
+        return None
+    return next((f"{pasta}/{nome}" for nome in CAPAS if (BIBLIOTECA / pasta / nome).is_file()), None)
 
 
 def _resumo(estado: dict) -> dict:
