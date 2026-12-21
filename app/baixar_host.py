@@ -162,6 +162,7 @@ def main() -> int:
     p.add_argument("--caps", help="quais capítulos, ex.: 1-10,15 (padrão: todos)")
     p.add_argument("--buscar", help="só lista as obras encontradas com esse texto")
     a = p.parse_args()
+    host = slug = None
     try:
         if a.alvo.startswith("http"):
             host, slug = de_url(a.alvo)
@@ -176,6 +177,10 @@ def main() -> int:
         detalhe = host.detalhes(slug)
     except ErroHost as e:
         print(f"Erro: {e}")
+        if host and slug and not a.buscar and id_valido(slug):
+            # a guia Downloads já mostra este download como "iniciando": fecha com o motivo
+            progresso.Andamento(progresso.novo(
+                f"{host.codigo}~{slug}", slug, "pt-br", False, host.nome, slug)).terminar(str(e))
         return 1
     pasta = BIBLIOTECA / nome_de_pasta(detalhe.titulo)
     pasta.mkdir(parents=True, exist_ok=True)
