@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
+import stat
 import sys
 import threading
 import time
@@ -22,13 +24,16 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
+import requests
+
 from hosts import HOSTS, Capitulo, ErroHost, Host, id_valido, pegar_host
 import progresso
 
 BIBLIOTECA = Path(__file__).resolve().parent.parent / "capitulos_baixados"
 EXTENSOES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
 PARALELO = 4              # imagens baixadas ao mesmo tempo dentro de um capítulo
-PAUSA_CDN = 0.1           # intervalo entre pedidos a um CDN de terceiros (i0.wp.com, por exemplo)
+MAX_NOMES_FALHA = 5       # capítulos com falha citados pelo nome na guia Downloads
+PAUSA_CDN = 0.1          # intervalo entre pedidos a um CDN de terceiros (i0.wp.com, por exemplo)
 _PROIBIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -133,7 +138,12 @@ def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None)
 
     def uma_pagina(i: int, url: str) -> None:
         (do_site if _do_site(host, url) else de_cdn).esperar()
-        arquivo = baixar_imagem(host, url, originais / f"{i:03d}")
+        try:
+            arquivo = baixar_imagem(host, url, originais / f"{i:03d}")
+        except requests.HTTPError as e:
+            if e.response is not None and e.response.status_code == 404:
+                raise ErroHost(f"a página {i} não existe nem no {host.nome} (o capítulo está fora do ar lá)") from e
+            raise
         shutil.copy2(arquivo, traduzidas / arquivo.name)
 
     with ThreadPoolExecutor(max_workers=PARALELO) as pool:
@@ -146,8 +156,22 @@ def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None)
         except BaseException:
             for futuro in futuros:
                 futuro.cancel()
+            pool.shutdown(wait=True)
+            apagar_pastas_vazias(pasta)   # sem isso o leitor mostra um capítulo sem páginas
             raise
     return f"{nome}: {len(urls)} páginas"
+
+
+def apagar_pastas_vazias(pasta: Path) -> None:
+    """Remove o capítulo que ficou sem nenhuma página; o que já foi baixado nunca é apagado."""
+    for sub in (pasta / "originais", pasta / "traduzidas_ptbr", pasta):
+        try:
+            if sub.is_dir() and not any(sub.iterdir()):
+                os.chmod(sub, stat.S_IWRITE)   # pasta copiada como "somente leitura" não deixa apagar
+                sub.rmdir()
+        except OSError as e:   # pasta aberta em outro programa: fica para a próxima, sem esconder o erro real
+            print(f"  (não apaguei a pasta vazia {sub.name}: {e})", flush=True)
+            return
 
 
 def main() -> int:
@@ -187,7 +211,7 @@ def main() -> int:
         f"{host.codigo}~{slug}", detalhe.titulo, "pt-br", False, host.nome, slug))
     andamento.definir_capitulos([c.numero for c in caps], [nome_do_capitulo(c) for c in caps])
     andamento.pasta(pasta.name)
-    falhas = 0
+    falhas: list[tuple[str, str]] = []   # (capítulo, motivo)
     for cap in caps:
         nome = nome_do_capitulo(cap)
         andamento.capitulo_nome(nome, estado="baixando")
@@ -199,12 +223,24 @@ def main() -> int:
             print(" ", baixar_capitulo(host, cap, pasta, ao_baixar), flush=True)
             andamento.capitulo_nome(nome, estado="ok")
         except Exception as e:  # um capítulo ruim (VIP, fora do ar) não para os outros
-            falhas += 1
+            falhas.append((nome, str(e)))
             andamento.capitulo_nome(nome, estado="erro")
             print(f"  {nome}: FALHOU - {e}", flush=True)
-    andamento.terminar(f"{falhas} capítulo(s) não baixado(s)." if falhas else "")
-    print(f"Pronto. {len(caps) - falhas} ok, {falhas} com falha.")
+    andamento.terminar(resumo_das_falhas(falhas))
+    print(f"Pronto. {len(caps) - len(falhas)} ok, {len(falhas)} com falha.")
     return 0 if not falhas else 2
+
+
+def resumo_das_falhas(falhas: list[tuple[str, str]]) -> str:
+    """Texto da guia Downloads: diz qual capítulo faltou (e o motivo, se foi só um)."""
+    if not falhas:
+        return ""
+    if len(falhas) == 1:
+        nome, motivo = falhas[0]
+        return f"{nome} não baixado: {motivo}."
+    nomes = ", ".join(n for n, _ in falhas[:MAX_NOMES_FALHA])
+    fim = "…" if len(falhas) > MAX_NOMES_FALHA else "."
+    return f"{len(falhas)} capítulos não baixados: {nomes}{fim}"
 
 
 if __name__ == "__main__":
