@@ -28,6 +28,7 @@ CAPAS = ("capa.jpg", "capa.png", "capa.webp")   # os hosts gravam a capa no form
 CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 MODOS = ("pt-br", "traduzir", "auto")
 RECENTES_MAX = 12
+CAP_MAXIMO = 1_000_000          # fim da faixa "do capítulo X em diante" no --caps
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 _LINK = re.compile(rf"(?:mangadex\.org/title/)?({_UUID})", re.I)
 
@@ -67,7 +68,8 @@ def iniciar_link(link: str, modo: str = "pt-br") -> dict:
     return {"ok": False, "mensagem": "Não achei um link de obra do MangaDex, do AstraToons ou do Tsundoku nesse texto."}
 
 
-def iniciar_host(host: Host, slug: str) -> dict:
+def iniciar_host(host: Host, slug: str, a_partir: float | None = None) -> dict:
+    """a_partir: só os capítulos com número a partir desse (a aba Novidades usa)."""
     if not slug_valido(slug):
         return {"ok": False, "mensagem": "Esse endereço de obra não parece válido."}
     download_id = f"{host.codigo}~{slug}"
@@ -75,7 +77,8 @@ def iniciar_host(host: Host, slug: str) -> dict:
         return {"ok": True, "id": download_id, "mensagem": "Essa obra já está sendo baixada."}
     titulo = slug.replace("-", " ").title()   # o baixador troca pelo título real logo em seguida
     progresso.novo(download_id, titulo, "pt-br", False, host.nome, slug)
-    _abrir_processo(download_id, [str(RAIZ / "baixar_host.py"), host.codigo, slug])
+    filtro = ["--caps", f"{a_partir}-{CAP_MAXIMO}"] if a_partir is not None else []
+    _abrir_processo(download_id, [str(RAIZ / "baixar_host.py"), host.codigo, slug, *filtro])
     log.info("Download iniciado: %s (%s)", slug, host.nome)
     return {"ok": True, "id": download_id, "titulo": titulo,
             "mensagem": f"Baixando “{titulo}” do {host.nome}."}
@@ -100,9 +103,9 @@ def _tem_pt(manga_id: str) -> bool:
     return int(resp.json().get("total", 0)) > 0
 
 
-def iniciar(manga_id: str, modo: str = "auto") -> dict:
+def iniciar(manga_id: str, modo: str = "auto", a_partir: float | None = None) -> dict:
     """modo: 'pt-br' só baixa o que já está em português; 'traduzir' baixa em inglês e traduz;
-    'auto' usa pt-br se existir e senão traduz."""
+    'auto' usa pt-br se existir e senão traduz. a_partir: só capítulos a partir desse número."""
     if modo not in MODOS:
         return {"ok": False, "mensagem": "Modo de download inválido."}
     if na_fila(manga_id):
@@ -117,7 +120,7 @@ def iniciar(manga_id: str, modo: str = "auto") -> dict:
     em_pt = tem_pt if modo == "auto" else modo == "pt-br"
     titulo = _titulo(attrs, manga_id)
     progresso.novo(manga_id, titulo, "pt-br" if em_pt else "en", not em_pt)
-    args = [str(RAIZ / "baixar_serie.py"), manga_id]
+    args = [str(RAIZ / "baixar_serie.py"), manga_id, *([str(a_partir)] if a_partir is not None else [])]
     args += ["--idioma", "pt-br"] if em_pt else ["--traduzir"]
     _abrir_processo(manga_id, args)
     log.info("Download iniciado: %s (%s)", titulo, "pt-br do MangaDex" if em_pt else "tradução")

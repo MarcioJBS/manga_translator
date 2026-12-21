@@ -5,6 +5,7 @@ const CHAVE = {
   lidos: "leitor.lidos",           // { [mangaId]: [nomeDoCap, ...] }
   biblioteca: "leitor.biblioteca", // [mangaId, ...]
   ajustes: "leitor.ajustes",
+  avisadas: "leitor.novidades.avisadas", // ["<chave>#<capítulo>", ...] já avisados no Windows
 };
 
 export const AJUSTES_PADRAO = Object.freeze({
@@ -74,6 +75,21 @@ export const api = {
     if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
     return resposta.json();
   },
+  novidades: () => pedir("/api/novidades"),
+  async verificarNovidades() {
+    const resposta = await fetch("/api/novidades/verificar", { method: "POST", headers: { "X-Tobi": "1" } });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    return resposta.json();
+  },
+  async baixarNovidade(chave) {
+    const resposta = await fetch("/api/novidades/baixar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tobi": "1" },
+      body: JSON.stringify({ chave }),
+    });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    return resposta.json();
+  },
   async baixar(id) {
     const resposta = await fetch("/api/mangadex/baixar", {
       method: "POST",
@@ -128,6 +144,11 @@ export const biblioteca = {
     const lista = ler(CHAVE.biblioteca, []);
     gravar(CHAVE.biblioteca, lista.includes(id) ? lista.filter((x) => x !== id) : [...lista, id]);
   },
+};
+
+export const avisadas = {
+  ler: () => ler(CHAVE.avisadas, []),
+  gravar: (lista) => gravar(CHAVE.avisadas, lista),
 };
 
 export const ajustes = {

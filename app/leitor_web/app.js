@@ -5,6 +5,7 @@ import { ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from
 import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
+import { acompanharNovidades, ligarNovidades, telaNovidades } from "./novidades.js";
 
 const conteudo = document.getElementById("conteudo");
 const busca = document.getElementById("busca");
@@ -53,6 +54,12 @@ async function mostrar() {
         conteudo.innerHTML = await telaDownloads();
         ligarDownloads(conteudo);
       }
+    } else if (nome === "novidades") {
+      const desenhar = async () => {
+        conteudo.innerHTML = await telaNovidades();
+        ligarNovidades(conteudo, desenhar);
+      };
+      await desenhar();
     } else if (nome === "conquistas") {
       conteudo.innerHTML = await telaConquistas();
     } else if (nome === "historico") {
@@ -115,3 +122,4 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("hashchange", mostrar);
 mostrar();
+acompanharNovidades();

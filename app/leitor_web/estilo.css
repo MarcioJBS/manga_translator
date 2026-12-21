@@ -40,6 +40,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .lateral nav a:hover { background: var(--superficie); color: var(--texto); }
 .lateral nav a.ativo { background: var(--superficie); color: var(--texto); box-shadow: inset 3px 0 0 var(--magenta); }
 .ic { width: 18px; text-align: center; }
+/* Contador de capítulos novos ao lado de "Novidades" */
+.lateral nav .contador { margin-left: auto; min-width: 20px; padding: 0 6px; border-radius: 10px;
+  background: var(--magenta); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+.lateral nav .contador[hidden] { display: none; }
+.sub-tela { margin: 0 0 14px; font-size: 13px; color: var(--apagado); }
 .rodape-lateral { margin-top: auto; font-size: 12px; color: var(--apagado); padding: 0 10px; }
 
 .principal { flex: 1; min-width: 0; display: flex; flex-direction: column; }

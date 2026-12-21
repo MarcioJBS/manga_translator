@@ -36,7 +36,7 @@ def _ler(arquivo: Path, padrao):
         return padrao
 
 
-def _gravar(arquivo: Path, dados) -> None:
+def gravar_json(arquivo: Path, dados) -> None:
     """Grava num temporário e troca: se cair no meio, o arquivo antigo continua inteiro."""
     PASTA.mkdir(exist_ok=True)
     tmp = arquivo.with_suffix(".tmp")
@@ -78,7 +78,7 @@ def salvar_seguidos(conta: ContaMangaDex, lista: list[dict]) -> list[dict]:
         if mid not in atuais:
             atuais[mid] = {**m, "fora_da_conta": True}
     final = sorted(atuais.values(), key=lambda m: m.get("titulo", "").lower())
-    _gravar(SEGUIDOS, final)
+    gravar_json(SEGUIDOS, final)
     return final
 
 
@@ -135,7 +135,7 @@ def sincronizar_historico(conta: ContaMangaDex) -> list[dict]:
         log.info("%d leitura(s) nova(s) do MangaDex salvas", len(novos))
     final = sorted(salvos.values(), key=lambda h: h.get("lido_em", ""), reverse=True)
     if novos:
-        _gravar(HISTORICO, final)
+        gravar_json(HISTORICO, final)
     return final
 
 

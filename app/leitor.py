@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import fila_downloads as filas
 import memoria_mangadex as memoria
+import novidades
 from mangadex_conta import ContaMangaDex, ErroConta
 from mangadex_dl import API_BASE, API_TIMEOUT
 
@@ -45,6 +46,7 @@ _NAVEGADORES_APP = (
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _REINICIAR = re.compile(r"^/api/downloads/([^/]+)/reiniciar$")
+_ROTAS_POST = ("/api/mangadex/baixar", "/api/downloads", "/api/novidades/verificar", "/api/novidades/baixar")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
 
 log = logging.getLogger("leitor")
@@ -222,6 +224,8 @@ class Leitor(SimpleHTTPRequestHandler):
                 if dados is None:
                     return self.send_error(HTTPStatus.NOT_FOUND, "Download nao encontrado")
                 return self._json(dados)
+            if rota == "/api/novidades":
+                return self._json(novidades.resumo())
             if rota == "/api/mangadex/seguidos":
                 atualizar = parse_qs(urlparse(self.path).query).get("atualizar") == ["1"]
                 return self._json(seguidos_do_mangadex(atualizar))
@@ -233,12 +237,14 @@ class Leitor(SimpleHTTPRequestHandler):
     def do_POST(self):
         rota = unquote(urlparse(self.path).path)
         reinicio = _REINICIAR.match(rota)
-        if rota not in ("/api/mangadex/baixar", "/api/downloads") and not reinicio:
+        if rota not in _ROTAS_POST and not reinicio:
             return self.send_error(HTTPStatus.NOT_FOUND)
         if self.headers.get(CABECALHO_APP) != "1":
             return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
         if reinicio:
             return self._json(filas.reiniciar(reinicio.group(1)))
+        if rota == "/api/novidades/verificar":
+            return self._json(novidades.verificar_agora())
         try:
             tamanho = min(int(self.headers.get("Content-Length", 0)), 2048)
             corpo = json.loads(self.rfile.read(tamanho) or b"{}")
@@ -246,6 +252,10 @@ class Leitor(SimpleHTTPRequestHandler):
             corpo = {}
         if not isinstance(corpo, dict):
             corpo = {}
+        if rota == "/api/novidades/baixar":
+            chave = corpo.get("chave", "")
+            return self._json(novidades.baixar(chave) if isinstance(chave, str)
+                              else {"ok": False, "mensagem": "Pedido inválido."})
         # /api/downloads recebe o link colado na janela; /api/mangadex/baixar recebe só o id
         if rota == "/api/downloads":
             modo = corpo.get("modo", "pt-br")
@@ -315,6 +325,7 @@ def main() -> None:
     log.info("Tobi Manga's aberto em %s  (feche esta janela para sair)", url)
     if abrir:
         threading.Timer(0.5, abrir_janela, args=(url,)).start()
+    novidades.iniciar_agendador(CONTA)   # ao abrir e depois a cada 6 h
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:
