@@ -8,9 +8,11 @@ import re
 
 from hosts.astratoons import AstraToons
 from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra
+from hosts.mangalivre import MangaLivre
 from hosts.tsundoku import Tsundoku
+from hosts.vegitoons import VegiToons
 
-HOSTS: dict[str, Host] = {h.codigo: h for h in (Tsundoku(), AstraToons())}
+HOSTS: dict[str, Host] = {h.codigo: h for h in (Tsundoku(), AstraToons(), VegiToons(), MangaLivre())}
 _ID_OBRA = re.compile(r"^[A-Za-z0-9%._~-]{1,200}$")   # slug de endereço: nada de / nem ..
 
 __all__ = ["HOSTS", "Capitulo", "Detalhe", "ErroHost", "Host", "Obra", "pegar_host", "id_valido"]

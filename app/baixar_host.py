@@ -1,4 +1,4 @@
-"""Baixa as páginas de uma obra de um host (Tsundoku, AstraToons) para capitulos_baixados.
+"""Baixa as páginas de uma obra de um host (ver hosts/) para capitulos_baixados.
 
 Os capítulos já vêm em português, então as páginas vão para originais/ e são copiadas para
 traduzidas_ptbr/, e o Tobi Manga's mostra tudo como traduzido.
@@ -42,7 +42,7 @@ def nome_de_pasta(texto: str) -> str:
 
 
 def de_url(url: str) -> tuple[Host, str]:
-    """Endereço da obra ou de um capítulo dela (AstraToons, Tsundoku) -> (host, slug da obra)."""
+    """Endereço da obra (ou, em alguns sites, de um capítulo) -> (host, slug da obra)."""
     dominio = urlparse(url).netloc.removeprefix("www.")
     host = next((h for h in HOSTS.values() if urlparse(h.url).netloc.removeprefix("www.") == dominio), None)
     if host is None:
@@ -177,7 +177,7 @@ def apagar_pastas_vazias(pasta: Path) -> None:
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description="Baixa capítulos de hosts brasileiros para capitulos_baixados.")
-    p.add_argument("alvo", help="endereço da obra, ou o código do host (tsundoku, astratoons)")
+    p.add_argument("alvo", help=f"endereço da obra, ou o código do host ({', '.join(HOSTS)})")
     p.add_argument("obra", nargs="?", help="slug da obra, quando 'alvo' é o código do host")
     p.add_argument("--caps", help="quais capítulos, ex.: 1-10,15 (padrão: todos)")
     p.add_argument("--buscar", help="só lista as obras encontradas com esse texto")
@@ -213,6 +213,9 @@ def main() -> int:
     andamento.pasta(pasta.name)
     falhas: list[tuple[str, str]] = []   # (capítulo, motivo)
     for cap in caps:
+        if andamento.pausar_se_pedido():
+            print("Pausado.")
+            return 0
         nome = nome_do_capitulo(cap)
         andamento.capitulo_nome(nome, estado="baixando")
 

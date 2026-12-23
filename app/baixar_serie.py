@@ -13,6 +13,7 @@ pulada, então dá para parar e rodar de novo.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,8 @@ JA_PT = "pt-br"
 CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 PAGINA_FEED = 100
 TRADUTOR = Path(__file__).resolve().parent.parent / "tradutor" / "traduzir_pasta.py"
+
+CODIGO_PAUSA = 3   # saída do tradutor quando para a pedido (ver traduzir_pasta.py)
 
 log = logging.getLogger("serie")
 
@@ -79,10 +82,11 @@ def baixar_capitulo(dl: MangaDexDownloader, manga_id: str, cap_id: str,
     return pasta
 
 
-def chamar_tradutor(pasta_manga: Path) -> int:
-    """O tradutor é outro programa: aqui só se passa a pasta do mangá."""
+def chamar_tradutor(pasta_manga: Path, sinal_de_pausa: Path) -> int:
+    """O tradutor é outro programa: aqui só se passa a pasta do mangá (e onde olhar a pausa)."""
     log.info("Chamando o tradutor para %s", pasta_manga.name)
-    return subprocess.call([sys.executable, "-u", str(TRADUTOR), str(pasta_manga)])
+    return subprocess.call([sys.executable, "-u", str(TRADUTOR), str(pasta_manga)],
+                           env={**os.environ, "TOBI_PAUSA": str(sinal_de_pausa)})
 
 
 def main() -> None:
@@ -112,6 +116,9 @@ def main() -> None:
     pasta_manga: Path | None = None
     falhas = 0
     for numero, cap_id in capitulos:
+        if andamento.pausar_se_pedido():
+            log.info("PAUSADO")
+            return
         andamento.capitulo(numero, estado="baixando")
 
         def ao_baixar(pasta: Path, feitas: int, total: int, numero: float = numero) -> None:
@@ -127,8 +134,12 @@ def main() -> None:
             andamento.capitulo(numero, estado="erro")
     log.info("SERIE BAIXADA")
     if traduzir and not ja_em_portugues and pasta_manga is not None:
+        if andamento.pausar_se_pedido():
+            return
         andamento.etapa("traduzindo")
-        codigo = chamar_tradutor(pasta_manga)
+        codigo = chamar_tradutor(pasta_manga, progresso.caminho_pausa(manga_id))
+        if codigo == CODIGO_PAUSA and andamento.pausar_se_pedido():
+            return
         andamento.terminar("" if codigo == 0 else f"O tradutor terminou com erro ({codigo}).")
         sys.exit(codigo)
     andamento.terminar(f"{falhas} capítulo(s) não baixado(s)." if falhas else "")

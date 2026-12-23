@@ -12,6 +12,7 @@ do plano gratuito acaba em todas as chaves, ele dorme até ela renovar e continu
 from __future__ import annotations
 
 import logging
+import os
 import re
 import sys
 import time
@@ -24,7 +25,27 @@ IMAGENS = (".jpg", ".jpeg", ".png", ".webp")
 ORIGINAIS = "originais"
 MARGEM_COTA = 120.0   # segundos a mais de espera depois que a cota diária renova
 
+CODIGO_PAUSA = 3      # saída quando o app pede pausa
+PASSO_ESPERA = 5.0    # de quantos em quantos segundos olha o pedido de pausa enquanto dorme
+
 log = logging.getLogger("tradutor")
+
+
+class Pausa(Exception):
+    """O app pediu para parar (arquivo indicado em TOBI_PAUSA)."""
+
+
+def conferir_pausa() -> None:
+    sinal = os.environ.get("TOBI_PAUSA")
+    if sinal and Path(sinal).exists():
+        raise Pausa
+
+
+def dormir(segundos: float) -> None:
+    fim = time.monotonic() + segundos
+    while time.monotonic() < fim:
+        conferir_pausa()
+        time.sleep(min(PASSO_ESPERA, max(fim - time.monotonic(), 0)))
 
 
 def _ordem_natural(pasta: Path) -> list[float]:
@@ -44,6 +65,7 @@ def traduzir(tr: MangaTranslator, paginas: list[Path], destino: Path) -> list[Pa
     falhas = []
     for p in paginas:
         while True:
+            conferir_pausa()
             t0 = time.perf_counter()
             try:
                 n = tr.translate_page(p, destino / p.name)
@@ -51,7 +73,7 @@ def traduzir(tr: MangaTranslator, paginas: list[Path], destino: Path) -> list[Pa
             except CotaDiariaEsgotada as e:
                 # Plano gratuito: espera a cota renovar e tenta a mesma página de novo
                 log.warning("PAUSA %s: %s Dormindo até lá.", p.name, e)
-                time.sleep(e.espera + MARGEM_COTA)
+                dormir(e.espera + MARGEM_COTA)
                 continue
             except Exception as e:  # registra e segue para a próxima página
                 log.error("FALHOU %s (%.0fs): %r", p.name, time.perf_counter() - t0, e)
@@ -96,6 +118,9 @@ def main() -> None:
     for pasta in capitulos:
         try:
             traduzir_capitulo(tr, pasta)
+        except Pausa:
+            log.info("TRADUÇÃO PAUSADA")
+            sys.exit(CODIGO_PAUSA)
         except Exception as e:  # capítulo com problema não para os outros
             log.error("CAPITULO %s não feito: %r", pasta.name, e)
     log.info("TRADUÇÃO TERMINADA")

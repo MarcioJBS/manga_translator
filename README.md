@@ -57,8 +57,9 @@ própria (Edge ou Chrome):
 
 - **Biblioteca, histórico e conquistas**, página de cada mangá e leitor em página única ou
   cascata (tecla T troca entre a tradução e o original).
-- **Guia Downloads:** o botão **+** recebe o link da obra (MangaDex, AstraToons ou Tsundoku),
-  baixa os capítulos com progresso e, no MangaDex, pode traduzir no fim.
+- **Guia Downloads:** o botão **+** recebe o link da obra (MangaDex, AstraToons, Tsundoku, VegiToons ou Manga Livre),
+  baixa os capítulos com progresso e, no MangaDex, pode traduzir no fim. Dá para
+  pausar, continuar e tirar da lista (os arquivos baixados ficam).
 
 As páginas ficam em `capitulos_baixados/<mangá>/Cap N/originais` e `.../traduzidas_ptbr`,
 com os mesmos nomes de arquivo.

@@ -51,7 +51,7 @@ def _abrir_processo(download_id: str, args: list[str]) -> None:
 
 
 def iniciar_link(link: str, modo: str = "pt-br") -> dict:
-    """Link colado na janela do "+": obra do MangaDex, do AstraToons ou do Tsundoku (ou id do MangaDex)."""
+    """Link colado na janela do "+": obra do MangaDex ou de um host (ou id do MangaDex)."""
     texto = (link or "").strip()
     achado = _LINK.search(texto)
     if achado and ("mangadex.org" in texto.lower() or not texto.lower().startswith("http")):
@@ -65,7 +65,7 @@ def iniciar_link(link: str, modo: str = "pt-br") -> dict:
             return {"ok": False, "mensagem": f"O {host.nome} já publica em português, não precisa traduzir. "
                     "Escolha “Só os capítulos que já estão em português”."}
         return iniciar_host(host, slug)
-    return {"ok": False, "mensagem": "Não achei um link de obra do MangaDex, do AstraToons ou do Tsundoku nesse texto."}
+    return {"ok": False, "mensagem": "Não achei um link de obra do MangaDex ou de um site suportado nesse texto."}
 
 
 def iniciar_host(host: Host, slug: str, a_partir: float | None = None) -> dict:
@@ -75,6 +75,7 @@ def iniciar_host(host: Host, slug: str, a_partir: float | None = None) -> dict:
     download_id = f"{host.codigo}~{slug}"
     if na_fila(download_id):
         return {"ok": True, "id": download_id, "mensagem": "Essa obra já está sendo baixada."}
+    progresso.limpar_pausa(download_id)
     titulo = slug.replace("-", " ").title()   # o baixador troca pelo título real logo em seguida
     progresso.novo(download_id, titulo, "pt-br", False, host.nome, slug)
     filtro = ["--caps", f"{a_partir}-{CAP_MAXIMO}"] if a_partir is not None else []
@@ -119,6 +120,7 @@ def iniciar(manga_id: str, modo: str = "auto", a_partir: float | None = None) ->
         return {"ok": False, "mensagem": "Essa obra não tem capítulos em português no MangaDex."}
     em_pt = tem_pt if modo == "auto" else modo == "pt-br"
     titulo = _titulo(attrs, manga_id)
+    progresso.limpar_pausa(manga_id)
     progresso.novo(manga_id, titulo, "pt-br" if em_pt else "en", not em_pt)
     args = [str(RAIZ / "baixar_serie.py"), manga_id, *([str(a_partir)] if a_partir is not None else [])]
     args += ["--idioma", "pt-br"] if em_pt else ["--traduzir"]
@@ -129,19 +131,47 @@ def iniciar(manga_id: str, modo: str = "auto", a_partir: float | None = None) ->
             else f"Baixando e traduzindo “{titulo}”."}
 
 
-def reiniciar(manga_id: str) -> dict:
-    """Recomeça um download que falhou ou foi interrompido. O que já foi baixado é pulado."""
+def pausar(manga_id: str) -> dict:
+    """Pede a pausa; o processo para quando terminar o capítulo (ou a página, se está traduzindo)."""
+    estado = progresso.ler(manga_id) if progresso.id_valido(manga_id) else None
+    if estado is None or _estado_real(estado) not in progresso.EM_ANDAMENTO:
+        return {"ok": False, "mensagem": "Esse download não está em andamento."}
+    progresso.pedir_pausa(manga_id)
+    return {"ok": True}
+
+
+def remover(manga_id: str) -> dict:
+    """Tira da lista um download parado. Nada é apagado da biblioteca."""
     estado = progresso.ler(manga_id) if progresso.id_valido(manga_id) else None
     if estado is None:
         return {"ok": False, "mensagem": "Não achei esse download."}
-    if _estado_real(estado) not in ("erro", "interrompido"):
-        return {"ok": False, "mensagem": "Só dá para reiniciar um download que falhou ou foi interrompido."}
+    if na_fila(manga_id) or _estado_real(estado) in progresso.EM_ANDAMENTO:
+        return {"ok": False, "mensagem": "Pause o download antes de remover."}
+    progresso.remover(manga_id)
+    return {"ok": True}
+
+
+def _continuar_de(estado: dict) -> float | None:
+    """Primeiro capítulo que faltava quando pausou; None = a obra inteira (o baixado é pulado)."""
+    faltam = [c["numero"] for c in estado.get("capitulos", []) if c["estado"] != "ok"]
+    return min(faltam) if faltam and None not in faltam else None
+
+
+def reiniciar(manga_id: str) -> dict:
+    """Recomeça um download que falhou, foi interrompido ou pausado. O que já foi baixado é pulado."""
+    estado = progresso.ler(manga_id) if progresso.id_valido(manga_id) else None
+    if estado is None:
+        return {"ok": False, "mensagem": "Não achei esse download."}
+    real = _estado_real(estado)
+    if real not in ("erro", "interrompido", "pausado"):
+        return {"ok": False, "mensagem": "Só dá para reiniciar um download que está parado."}
+    a_partir = _continuar_de(estado) if real == "pausado" else None
     if "~" in manga_id:   # download de um host (AstraToons, Tsundoku…)
         codigo = manga_id.split("~", 1)[0]
         host = HOSTS.get(codigo)
-        return iniciar_host(host, estado.get("obra") or manga_id.split("~", 1)[1]) if host else \
+        return iniciar_host(host, estado.get("obra") or manga_id.split("~", 1)[1], a_partir) if host else \
             {"ok": False, "mensagem": "Esse site não é mais suportado."}
-    return iniciar(manga_id, "traduzir" if estado.get("traduzir") else "pt-br")
+    return iniciar(manga_id, "traduzir" if estado.get("traduzir") else "pt-br", a_partir)
 
 
 def _estado_real(estado: dict) -> str:
@@ -186,7 +216,8 @@ def _resumo(estado: dict) -> dict:
     if real == "traduzindo":
         traduzidas, originais = _traducao_no_disco(estado)
         fracao = traduzidas / originais if originais else 0.0
-    return {"id": estado["manga_id"], "titulo": estado["titulo"], "estado": real,
+    pausando = real in progresso.EM_ANDAMENTO and progresso.caminho_pausa(estado["manga_id"]).exists()
+    return {"id": estado["manga_id"], "titulo": estado["titulo"], "estado": real, "pausando": pausando,
             "fonte": estado.get("fonte", "MangaDex"),
             "modo": "traduzir" if estado.get("traduzir") else "pt-br",
             "capitulos_total": len(caps), "capitulos_ok": ok, "progresso": round(min(fracao, 1.0), 4),

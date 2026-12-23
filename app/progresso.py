@@ -28,6 +28,26 @@ def caminho(manga_id: str) -> Path:
     return PASTA / f"{manga_id}.json"
 
 
+def caminho_pausa(manga_id: str) -> Path:
+    """Arquivo-sinal: enquanto existe, o processo que baixa deve parar no próximo ponto seguro."""
+    return caminho(manga_id).with_suffix(".pausar")
+
+
+def pedir_pausa(manga_id: str) -> None:
+    PASTA.mkdir(exist_ok=True)
+    caminho_pausa(manga_id).touch()
+
+
+def limpar_pausa(manga_id: str) -> None:
+    caminho_pausa(manga_id).unlink(missing_ok=True)
+
+
+def remover(manga_id: str) -> None:
+    """Tira o download da lista. As páginas baixadas continuam na biblioteca."""
+    limpar_pausa(manga_id)
+    caminho(manga_id).unlink(missing_ok=True)
+
+
 def ler(manga_id: str) -> dict | None:
     try:
         dados = json.loads(caminho(manga_id).read_text(encoding="utf-8"))
@@ -107,6 +127,16 @@ class Andamento:
         self._estado["estado"] = estado
         self._salvar()
 
+    def pausar_se_pedido(self) -> bool:
+        """Chamado entre um capítulo e outro: se a pausa foi pedida, fecha como pausado."""
+        if not caminho_pausa(self._estado["manga_id"]).exists():
+            return False
+        limpar_pausa(self._estado["manga_id"])
+        self._estado.update(estado="pausado", erro="", terminou=time.time())
+        self._salvar()
+        return True
+
     def terminar(self, erro: str = "") -> None:
+        limpar_pausa(self._estado["manga_id"])
         self._estado.update(estado="erro" if erro else "concluido", erro=erro, terminou=time.time())
         self._salvar()

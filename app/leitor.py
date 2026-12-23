@@ -45,7 +45,7 @@ _NAVEGADORES_APP = (
 )
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-_REINICIAR = re.compile(r"^/api/downloads/([^/]+)/reiniciar$")
+_ACAO_DOWNLOAD = re.compile(r"^/api/downloads/([^/]+)/(reiniciar|pausar|remover)$")
 _ROTAS_POST = ("/api/mangadex/baixar", "/api/downloads", "/api/novidades/verificar", "/api/novidades/baixar")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
 
@@ -236,13 +236,14 @@ class Leitor(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         rota = unquote(urlparse(self.path).path)
-        reinicio = _REINICIAR.match(rota)
-        if rota not in _ROTAS_POST and not reinicio:
+        acao = _ACAO_DOWNLOAD.match(rota)
+        if rota not in _ROTAS_POST and not acao:
             return self.send_error(HTTPStatus.NOT_FOUND)
         if self.headers.get(CABECALHO_APP) != "1":
             return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
-        if reinicio:
-            return self._json(filas.reiniciar(reinicio.group(1)))
+        if acao:
+            executar = {"reiniciar": filas.reiniciar, "pausar": filas.pausar, "remover": filas.remover}
+            return self._json(executar[acao.group(2)](acao.group(1)))
         if rota == "/api/novidades/verificar":
             return self._json(novidades.verificar_agora())
         try:

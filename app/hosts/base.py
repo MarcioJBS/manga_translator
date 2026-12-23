@@ -22,6 +22,20 @@ class ErroHost(Exception):
     """Site fora do ar, mudou de formato ou bloqueou o acesso. Mensagem para mostrar na tela."""
 
 
+# "adulto/adult" sozinho é gênero ou tag; no meio de uma frase ("Young Adult", "a adulta...") não conta
+_ADULTO = re.compile(r"hentai|\+\s?18\b|\b18\s?\+|\bsmut\b|sem censura|conte[úu]do adulto|^\s*adult[oa]?\s*$", re.I)
+
+
+def eh_adulto(*textos: str) -> bool:
+    """Título, descrição ou gêneros marcam a obra como adulta (hosts de catálogo misto)."""
+    return any(_ADULTO.search(t or "") for t in textos)
+
+
+def recusar_adulto(*textos: str) -> None:
+    if eh_adulto(*textos):
+        raise ErroHost("Essa obra é marcada como adulta, e o Tobi Manga's não baixa esse tipo de conteúdo.")
+
+
 @dataclass(frozen=True)
 class Obra:
     id: str            # identificador dentro do host (normalmente o slug do endereço)
@@ -70,12 +84,18 @@ class Host:
         return type(self).__module__.rsplit(".", 1)[-1]
 
     def get(self, url: str, **params) -> requests.Response:
+        return self._pedir("GET", url, params=params or None)
+
+    def post(self, url: str) -> requests.Response:
+        return self._pedir("POST", url)
+
+    def _pedir(self, metodo: str, url: str, **opcoes) -> requests.Response:
         with self._trava:
             espera = self._ultimo + self.intervalo - time.monotonic()
             if espera > 0:
                 time.sleep(espera)
             try:
-                resp = self.sessao.get(url, params=params or None, timeout=TEMPO_LIMITE)
+                resp = self.sessao.request(metodo, url, timeout=TEMPO_LIMITE, **opcoes)
             except requests.RequestException as e:
                 raise ErroHost(f"{self.nome} não respondeu: {e}") from e
             finally:
