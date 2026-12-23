@@ -11,6 +11,9 @@ from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, numero_do_capitu
 
 _LEITOR = re.compile(r"ts_reader\.run\((\{.*?\})\);", re.S)
 _SLUG = re.compile(r"/manga/([^/]+)/?$")
+_SLUG_DE_CAPITULO = re.compile(r"-cap(?:itulo)?-\d")
+_FIM_DA_OBRA = re.compile(r"\s*[–—-]\s*(?=Cap)")   # "Nome – Cap. 01" separa obra e capítulo
+MAX_CAPITULOS_SEGUIDOS = 500
 
 
 class Tsundoku(Host):
@@ -39,19 +42,58 @@ class Tsundoku(Host):
 
     def obra_do_link(self, url: str) -> str:
         """Aceita também o link de um capítulo (tsundoku.com.br/<obra>-cap-01/), que não diz a obra:
-        ela vem do link "todos os capítulos" da própria página do capítulo."""
+        ela vem do link "todos os capítulos" da própria página do capítulo. Quando a obra saiu do
+        catálogo mas os capítulos continuam no ar, o próprio capítulo identifica o download."""
         caminho = urlparse(url).path.strip("/")
         if not caminho or caminho.startswith("manga/"):
             return super().obra_do_link(url)
-        sopa = BeautifulSoup(self.get(url).text, "html.parser")
-        link = sopa.select_one(".allc a[href]")
+        html = self.get(url).text
+        link = BeautifulSoup(html, "html.parser").select_one(".allc a[href]")
         achado = _SLUG.search(urlparse(link["href"]).path) if link else None
+        if achado is None and _SLUG_DE_CAPITULO.search(caminho) and _LEITOR.search(html):
+            return caminho
         if achado is None:
             raise ErroHost("Não descobri de qual obra é esse link. Cole o endereço da página da obra "
                            "(tsundoku.com.br/manga/...).")
         return achado.group(1)
 
     def detalhes(self, obra_id: str) -> Detalhe:
+        try:
+            return self._detalhes_da_pagina(obra_id)
+        except ErroHost:
+            if not _SLUG_DE_CAPITULO.search(obra_id):
+                raise
+            return self._detalhes_pelos_capitulos(obra_id)
+
+    def _capitulo_solto(self, url: str) -> tuple[str, str, str, str]:
+        """(nome da obra, capítulo, endereço do anterior, endereço do próximo) de uma página de capítulo."""
+        html = self.get(url).text
+        titulo = BeautifulSoup(html, "html.parser").select_one("h1.entry-title")
+        leitor = _LEITOR.search(html)
+        if titulo is None or leitor is None:
+            raise ErroHost("Tsundoku mudou o formato da página do capítulo.")
+        dados = json.loads(leitor.group(1))
+        partes = _FIM_DA_OBRA.split(titulo.get_text(strip=True))
+        nome = partes[-1] if len(partes) > 1 else partes[0]
+        return (" - ".join(partes[:-1]) or partes[0], nome,
+                dados.get("prevUrl") or "", dados.get("nextUrl") or "")
+
+    def _detalhes_pelos_capitulos(self, obra_id: str) -> Detalhe:
+        """Obra sem página própria: anda pelos botões anterior/próximo dos capítulos."""
+        inicio = f"{self.url}/{obra_id}/"
+        obra, nome, anterior, proximo = self._capitulo_solto(inicio)
+        achados = {inicio: nome}
+        for endereco, lado in ((anterior, 2), (proximo, 3)):   # posição do endereço na resposta
+            while (endereco.startswith(self.url + "/") and endereco not in achados
+                   and len(achados) < MAX_CAPITULOS_SEGUIDOS):
+                pagina = self._capitulo_solto(endereco)
+                achados[endereco] = pagina[1]
+                endereco = pagina[lado]
+        capitulos = sorted((Capitulo(numero=numero_do_capitulo(n), nome=n, url=u) for u, n in achados.items()),
+                           key=lambda c: -1 if c.numero is None else c.numero)
+        return Detalhe(id=obra_id, titulo=obra, capa="", descricao="", capitulos=capitulos)
+
+    def _detalhes_da_pagina(self, obra_id: str) -> Detalhe:
         sopa = BeautifulSoup(self.get(f"{self.url}/manga/{obra_id}/").text, "html.parser")
         titulo = sopa.select_one("h1.entry-title")
         if titulo is None:
