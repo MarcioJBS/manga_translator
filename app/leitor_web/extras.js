@@ -6,26 +6,11 @@ const filtros = { tags: new Set(), status: "", traducao: "" };
 
 const TRADUCAO = [["", "Qualquer"], ["completa", "Tradução completa"], ["alguma", "Com capítulos traduzidos"]];
 
-function traduzidas(m) {
-  const total = m.capitulos.reduce((s, c) => s + c.total, 0);
-  const feitas = m.capitulos.reduce((s, c) => s + c.traduzidas, 0);
-  return { total, feitas };
+export function parametrosFiltros() {   // o servidor filtra; aqui só se diz o que foi escolhido
+  return { tag: [...filtros.tags].sort(), status_obra: filtros.status, traducao: filtros.traducao };
 }
 
-export function aplicarFiltros(mangas) {
-  return mangas.filter((m) => {
-    if ([...filtros.tags].some((t) => !m.tags.includes(t))) return false;
-    if (filtros.status && m.status !== filtros.status) return false;
-    const { total, feitas } = traduzidas(m);
-    if (filtros.traducao === "completa" && (!total || feitas < total)) return false;
-    if (filtros.traducao === "alguma" && !feitas) return false;
-    return true;
-  });
-}
-
-export function htmlFiltros(mangas) {
-  const tags = [...new Set(mangas.flatMap((m) => m.tags))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const status = [...new Set(mangas.map((m) => m.status).filter(Boolean))].sort();
+export function htmlFiltros({ tags, status }) {
   const chip = (tipo, valor, rotulo, ligado) =>
     `<button class="chip ${ligado ? "ligado" : ""}" data-filtro="${tipo}" data-valor="${esc(valor)}">${esc(rotulo)}</button>`;
   const ativos = filtros.tags.size + (filtros.status ? 1 : 0) + (filtros.traducao ? 1 : 0);

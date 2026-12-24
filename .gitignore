@@ -34,3 +34,6 @@ app/downloads/
 # Miniaturas das capas (geradas pelo app)
 app/cache_miniaturas/
 app/cache_paginas/
+
+# Endereço do CDN gravado por app/cdn.py
+app/cdn.json

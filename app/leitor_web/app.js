@@ -1,7 +1,9 @@
 // Rotas pelo endereço (#/...): Início, Biblioteca, Histórico, mangá e leitor.
 import { api, esc } from "./dados.js";
 import { abrirLeitor, fecharLeitor } from "./ler.js";
+import { debounce } from "./debounce.js";
 import { esqueletoTela } from "./esqueleto.js";
+import { ligarPaginas } from "./paginas.js";
 import { ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
 import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
@@ -23,6 +25,11 @@ function marcarMenu(nome) {
   document.body.classList.remove("menu-aberto");
 }
 
+const ESPERA_BUSCA_MS = 300;
+const SUGESTOES_MINIMO = 2;        // letras para começar a sugerir
+const SUGESTOES_MAXIMO = 8;
+const sugestoes = document.getElementById("sugestoes-busca");
+let idPorTitulo = new Map();
 const ATRASO_ESQUELETO_MS = 120;   // resposta mais rápida que isso não precisa de skeleton
 let vez = 0;                       // só a navegação mais recente desenha na tela
 let rotaDesenhada = null;          // redesenhar a mesma tela não volta para o skeleton
@@ -54,7 +61,7 @@ async function mostrar() {
     fecharLeitor();
     marcarMenu(nome);
     const filtro = busca.value.trim();
-    busca.hidden = nome === "hosts";   // a tela Hosts tem a própria busca (consulta o site só no Enter)
+    busca.hidden = nome === "hosts";   // a tela Hosts tem a própria busca (consulta o site)
     if (rota !== rotaDesenhada) {
       relogioEsqueleto = setTimeout(() => mostrarEsqueleto(nome), ATRASO_ESQUELETO_MS);
     }
@@ -64,12 +71,15 @@ async function mostrar() {
       };
       await desenhar();
     } else if (nome === "biblioteca") {
-      pintar(await telaBiblioteca(filtro));
+      if (pintar(await telaBiblioteca(filtro))) ligarPaginas(conteudo, mostrar);
     } else if (nome === "mangadex") {
       const desenhar = async (atualizar = false) => {
         if (atualizar) mostrarEsqueleto(nome);
         try {
-          if (pintar(await telaMangaDex(filtro, atualizar))) ligarMangaDex(conteudo, desenhar);
+          if (pintar(await telaMangaDex(filtro, atualizar))) {
+            ligarMangaDex(conteudo, desenhar);
+            ligarPaginas(conteudo, mostrar);
+          }
         } catch (erro) {
           if (!atualizar) throw erro;
           console.error(erro);
@@ -101,6 +111,7 @@ async function mostrar() {
         if (!pintar(await telaInicio(filtro))) return;
         if (aberto) conteudo.querySelector(".filtros")?.setAttribute("open", "");
         ligarFiltros(conteudo, desenhar);
+        ligarPaginas(conteudo, mostrar);
       };
       await desenhar();
     }
@@ -136,14 +147,44 @@ function esperarServidor() {
   setTimeout(tentar, 3000);
 }
 
-let espera;
-busca.addEventListener("input", () => {
-  clearTimeout(espera);
-  espera = setTimeout(() => {
-    const { nome } = rotaAtual();
-    if (nome === "manga" || nome === "ler") location.hash = "#/";
-    else mostrar();
-  }, 150);
+async function sugerir(termo) {
+  if (termo.length < SUGESTOES_MINIMO) return sugestoes.replaceChildren();
+  try {
+    const { itens } = await api.paginaMangas({ pagina: 1, por_pagina: SUGESTOES_MAXIMO, busca: termo });
+    if (busca.value.trim() !== termo) return;   // você já digitou outra coisa
+    idPorTitulo = new Map(itens.map((m) => [m.titulo, m.id]));
+    // o navegador também procura no rótulo (o título original)
+    sugestoes.replaceChildren(...itens.map((m) => new Option(m.titulo_original, m.titulo)));
+  } catch (erro) {
+    console.warn("Sem sugestões agora", erro);
+  }
+}
+
+const aoDigitar = debounce(() => {
+  sugerir(busca.value.trim());
+  const { nome } = rotaAtual();
+  if (nome === "manga" || nome === "ler") location.hash = "#/";
+  else mostrar();
+}, ESPERA_BUSCA_MS);
+
+function abrirSugestao() {
+  const id = idPorTitulo.get(busca.value);
+  if (!id) return false;
+  aoDigitar.cancelar();
+  busca.value = "";
+  sugestoes.replaceChildren();
+  busca.blur();
+  location.hash = `#/manga/${encodeURIComponent(id)}`;
+  return true;
+}
+
+busca.addEventListener("input", (evento) => {
+  // escolher uma sugestão não é digitar: o navegador marca como substituição (ou não marca)
+  const escolheu = !evento.inputType || evento.inputType === "insertReplacementText";
+  if (!(escolheu && abrirSugestao())) aoDigitar();
+});
+busca.addEventListener("keydown", (evento) => {
+  if (evento.key === "Enter") abrirSugestao();
 });
 
 document.getElementById("abrir-menu").addEventListener("click", () =>

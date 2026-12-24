@@ -56,12 +56,24 @@ def _salvar_pagina(original: Path, destino: Path) -> None:
         destino.write_bytes(b"")   # marca "não compensa": da próxima vez nem tenta
 
 
+def _destino(original: Path, cache: Path) -> tuple[str, Path]:
+    dados = original.stat()
+    nome = hashlib.sha1(str(original.resolve()).encode("utf-8")).hexdigest()
+    return nome, cache / f"{nome}-{dados.st_mtime_ns}-{dados.st_size}.avif"
+
+
+def pronta(original: Path, cache: Path) -> Path | None:
+    """A versão já convertida (ou o original, se não compensa); None se ainda falta converter."""
+    destino = _destino(original, cache)[1]
+    if not destino.is_file():
+        return None
+    return destino if destino.stat().st_size else original
+
+
 def _em_cache(original: Path, cache: Path, converter: Callable[[Path, Path], None]) -> Path:
     parcial = None
     try:
-        dados = original.stat()
-        nome = hashlib.sha1(str(original.resolve()).encode("utf-8")).hexdigest()
-        destino = cache / f"{nome}-{dados.st_mtime_ns}-{dados.st_size}.avif"
+        nome, destino = _destino(original, cache)
         if not destino.is_file():
             cache.mkdir(parents=True, exist_ok=True)
             # nome próprio por thread: dois pedidos da mesma imagem não escrevem no mesmo arquivo

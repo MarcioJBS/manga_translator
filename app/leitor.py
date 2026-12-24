@@ -22,10 +22,13 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import catalogo
+import cdn
 import fila_downloads as filas
 import memoria_mangadex as memoria
 import miniaturas
 import novidades
+import paginacao
+import tarefas
 from mangadex_conta import ContaMangaDex, ErroConta
 from mangadex_dl import API_BASE, API_TIMEOUT
 
@@ -58,6 +61,10 @@ CORPO_MAXIMO = 32_768               # a lista de capítulos a traduzir é o maio
 
 log = logging.getLogger("leitor")
 CONTA = ContaMangaDex()
+FILA_IMAGENS = tarefas.Fila("imagens", trabalhadores=2)
+FILA_MANGADEX = tarefas.Fila("mangadex")   # um só: os dois trabalhos gravam em dados_usuario/
+SEGUIDOS_VALIDADE_S = 600
+PAGINAS_ADIANTE = 4                        # convertidas antes de você chegar nelas
 
 
 def _numero(cap: Path) -> float:
@@ -174,22 +181,56 @@ def locais_por_mangadex() -> dict[str, str]:
     return locais
 
 
+def _erro_da_fila(chave: str) -> str:
+    erro = FILA_MANGADEX.erro(chave)
+    return f"{erro} Mostrando a cópia salva." if erro else ""
+
+
+def historico_do_mangadex(sincronizar: bool) -> dict:
+    """A cópia salva na hora; a sincronização com o MangaDex vai para a fila."""
+    if sincronizar and CONTA.configurada():
+        FILA_MANGADEX.enfileirar("historico", lambda: memoria.sincronizar_historico(CONTA))
+    # perguntar ANTES de ler: se terminar no meio, a tela consulta mais uma vez em vez de parar com dado velho
+    sincronizando = FILA_MANGADEX.pendente("historico")
+    return {**memoria.historico(CONTA, False), "erro": _erro_da_fila("historico"),
+            "sincronizando": sincronizando}
+
+
 def seguidos_do_mangadex(atualizar: bool) -> dict:
-    """Seguidos da conta, salvos em dados_usuario; sem conta ou sem internet, a cópia salva."""
-    erro = ""
+    """Seguidos salvos em dados_usuario; a consulta à conta (e as capas novas) vai para a fila."""
     if CONTA.configurada():
-        try:
-            mangas = memoria.salvar_seguidos(CONTA, CONTA.seguidos(atualizar))
-        except ErroConta as e:
-            erro, mangas = f"{e} Mostrando a cópia salva.", memoria.ler_seguidos()
-    else:
-        mangas = memoria.ler_seguidos()
+        idade = FILA_MANGADEX.idade("seguidos")
+        # "Atualizar" tem chave própria: não se perde se a consulta automática já estiver na fila
+        chave = "seguidos-atualizar" if atualizar else "seguidos"
+        if atualizar or idade is None or idade > SEGUIDOS_VALIDADE_S:
+            FILA_MANGADEX.enfileirar(chave, lambda: memoria.salvar_seguidos(CONTA, CONTA.seguidos(atualizar)))
+    sincronizando = FILA_MANGADEX.pendente("seguidos") or FILA_MANGADEX.pendente("seguidos-atualizar")
+    mangas = memoria.ler_seguidos()
     if not CONTA.configurada() and not mangas:
         return {"configurado": False, "mangas": []}
     locais = locais_por_mangadex()
-    return {"configurado": CONTA.configurada(), "erro": erro, "mangas": [
-        {**m, "local": locais.get(m["mangadex_id"]), "na_fila": filas.na_fila(m["mangadex_id"])}
-        for m in mangas]}
+    return {"configurado": CONTA.configurada(), 
+            "erro": _erro_da_fila("seguidos-atualizar") or _erro_da_fila("seguidos"),
+            "sincronizando": sincronizando, "mangas": [
+                {**m, "local": locais.get(m["mangadex_id"]), "na_fila": filas.na_fila(m["mangadex_id"])}
+                for m in mangas]}
+
+
+def versao_leve(arquivo: Path, cache: Path, converter) -> Path:
+    """A versão em cache, se houver; senão o original agora, com a conversão na fila."""
+    leve = miniaturas.pronta(arquivo, cache)
+    if leve is None:
+        FILA_IMAGENS.enfileirar(f"{cache}|{arquivo}", lambda: converter(arquivo, cache))
+    return leve or arquivo
+
+
+def adiantar_paginas(arquivo: Path) -> None:
+    irmas = _imagens(arquivo.parent)
+    posicao = irmas.index(arquivo.name) if arquivo.name in irmas else len(irmas)
+    for nome in irmas[posicao + 1:posicao + 1 + PAGINAS_ADIANTE]:
+        proxima = arquivo.parent / nome
+        if proxima.suffix.lower() not in miniaturas.JA_LEVES:
+            versao_leve(proxima, PAGINAS, miniaturas.pagina)
 
 
 class Leitor(SimpleHTTPRequestHandler):
@@ -207,13 +248,17 @@ class Leitor(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         rota = unquote(urlparse(self.path).path)
+        consulta = parse_qs(urlparse(self.path).query)
+        paginado = "pagina" in consulta   # sem "pagina", a lista vem inteira (conquistas, Parecidos)
         try:
+            if rota in ("/", "/index.html"):
+                return self._inicio()
             if rota == "/api/mangas":
-                return self._json(listar_mangas())
+                mangas = listar_mangas()
+                return self._json(paginacao.pagina_mangas(mangas, consulta) if paginado else mangas)
             if rota == "/api/hosts":
                 return self._json(catalogo.listar_hosts())
             if rota.startswith("/api/hosts/"):
-                consulta = parse_qs(urlparse(self.path).query)
                 pagina = consulta.get("pagina", ["1"])[0]
                 return self._json(catalogo.buscar(rota[len("/api/hosts/"):],
                                                   int(pagina) if pagina.isdecimal() else 1,
@@ -228,8 +273,9 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota.startswith("/img/"):
                 return self._imagem(rota[len("/img/"):])
             if rota == "/api/mangadex/historico":
-                sincronizar = parse_qs(urlparse(self.path).query).get("sincronizar") == ["1"]
-                return self._json(memoria.historico(CONTA, sincronizar))
+                dados = historico_do_mangadex(consulta.get("sincronizar") == ["1"])
+                return self._json(paginacao.pagina_historico(dados, locais_por_mangadex(), consulta)
+                                  if paginado else dados)
             if rota.startswith("/capa-md/") and rota.endswith(".jpg"):
                 capa = memoria.caminho_capa(rota[len("/capa-md/"):-len(".jpg")])
                 if capa is None or not capa.is_file():
@@ -245,8 +291,8 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota == "/api/novidades":
                 return self._json(novidades.resumo())
             if rota == "/api/mangadex/seguidos":
-                atualizar = parse_qs(urlparse(self.path).query).get("atualizar") == ["1"]
-                return self._json(seguidos_do_mangadex(atualizar))
+                dados = seguidos_do_mangadex(consulta.get("atualizar") == ["1"])
+                return self._json(paginacao.pagina_seguidos(dados, consulta) if paginado else dados)
         except OSError as e:
             log.error("Erro lendo %s: %s", rota, e)
             return self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, "Erro lendo a pasta")
@@ -307,13 +353,25 @@ class Leitor(SimpleHTTPRequestHandler):
         arquivo = caminho_seguro(relativo)
         if arquivo is None:
             return self.send_error(HTTPStatus.NOT_FOUND, "Imagem nao encontrada")
-        return self._arquivo(miniaturas.pagina(arquivo, PAGINAS))
+        if arquivo.suffix.lower() in miniaturas.JA_LEVES:
+            return self._arquivo(arquivo)
+        leve = versao_leve(arquivo, PAGINAS, miniaturas.pagina)
+        adiantar_paginas(arquivo)
+        return self._arquivo(leve)
 
     def _capa(self, relativo: str) -> None:
         arquivo = caminho_seguro(relativo)
         if arquivo is None:
             return self.send_error(HTTPStatus.NOT_FOUND, "Imagem nao encontrada")
-        return self._arquivo(miniaturas.gerar(arquivo, MINIATURAS))
+        return self._arquivo(versao_leve(arquivo, MINIATURAS, miniaturas.gerar))
+
+    def _inicio(self) -> None:
+        corpo = cdn.pagina_inicial(ESTATICOS, cdn.CONFIG_CDN)
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
 
     def _arquivo(self, arquivo: Path) -> None:
         dados = arquivo.stat()

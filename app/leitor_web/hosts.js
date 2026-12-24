@@ -1,10 +1,13 @@
 // Tela "Hosts": escolhe um site, vê o que saiu por último ou busca pelo nome, e baixa a obra.
 import { api, esc } from "./dados.js";
+import { debounce } from "./debounce.js";
 import { esqueletoGrade } from "./esqueleto.js";
 
 let hostAtual = "";
 let termo = "";
 let pagina = 1;
+const ESPERA_BUSCA_MS = 600;   // maior que a do topo: cada busca consulta um site na internet
+const LETRAS_MINIMO = 3;
 let pedido = 0;   // só o pedido mais recente desenha o resultado
 
 export async function telaHosts() {
@@ -17,7 +20,7 @@ export async function telaHosts() {
     <div class="chips">${chips}</div>
     <form class="busca-host" id="form-host" role="search">
       <input class="campo" id="busca-host" type="search" value="${esc(termo)}" autocomplete="off"
-        placeholder="Buscar neste site… (Enter)" aria-label="Buscar neste site">
+        placeholder="Buscar neste site…" aria-label="Buscar neste site">
       <button type="submit" class="botao primario">Buscar</button>
     </form>
     <div id="resultado-host" aria-live="polite"></div>`;
@@ -84,6 +87,17 @@ async function baixar(botao) {
 export function ligarHosts(raiz) {
   const alvo = raiz.querySelector("#resultado-host");
   const campo = raiz.querySelector("#busca-host");
+  const buscarNoSite = () => {
+    termo = campo.value.trim();
+    pagina = 1;
+    carregar(alvo);
+  };
+  const aoDigitar = debounce(() => {
+    const novo = campo.value.trim();
+    if (!campo.isConnected || novo === termo) return;
+    if (!novo || novo.length >= LETRAS_MINIMO) buscarNoSite();
+  }, ESPERA_BUSCA_MS);
+  campo.addEventListener("input", aoDigitar);
   raiz.querySelectorAll("[data-host]").forEach((b) => b.addEventListener("click", () => {
     hostAtual = b.dataset.host;
     pagina = 1;
@@ -92,9 +106,8 @@ export function ligarHosts(raiz) {
   }));
   raiz.querySelector("#form-host").addEventListener("submit", (evento) => {
     evento.preventDefault();
-    termo = campo.value.trim();
-    pagina = 1;
-    carregar(alvo);
+    aoDigitar.cancelar();   // Enter busca na hora
+    buscarNoSite();
   });
   alvo.addEventListener("click", (evento) => {
     const passo = evento.target.closest("[data-passo]");

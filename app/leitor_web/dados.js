@@ -44,6 +44,13 @@ async function buscar(url) {
   return resposta.json();
 }
 
+// Monta "?a=1&tag=x&tag=y", pulando o que está vazio.
+export function comConsulta(rota, params) {
+  const pares = Object.entries(params).flatMap(([nome, valor]) =>
+    [valor].flat().filter((v) => v !== "" && v != null).map((v) => [nome, v]));
+  return pares.length ? `${rota}?${new URLSearchParams(pares)}` : rota;
+}
+
 // Quem pede o que já está a caminho espera a mesma resposta, em vez de pedir de novo.
 function pedir(url) {
   if (!emAndamento.has(url)) {
@@ -71,6 +78,7 @@ const cacheManga = new Map();
 
 export const api = {
   mangas: listaDeMangas,
+  paginaMangas: (params) => pedir(comConsulta("/api/mangas", params)),
   async manga(id) {
     if (!cacheManga.has(id)) cacheManga.set(id, pedir(`/api/manga/${encodeURIComponent(id)}`));
     try {
@@ -85,9 +93,10 @@ export const api = {
     mangasGuardados = null;
     emAndamento.clear();   // o que está a caminho pode trazer a lista antiga
   },
-  historicoMangaDex: (sincronizar = false) =>
-    pedir(`/api/mangadex/historico${sincronizar ? "?sincronizar=1" : ""}`),
+  historicoMangaDex: (sincronizar = false, params = {}) =>
+    pedir(comConsulta("/api/mangadex/historico", { sincronizar: sincronizar ? 1 : "", ...params })),
   seguidos: (atualizar = false) => pedir(`/api/mangadex/seguidos${atualizar ? "?atualizar=1" : ""}`),
+  paginaSeguidos: (params) => pedir(comConsulta("/api/mangadex/seguidos", params)),
   downloads: () => pedir("/api/downloads"),
   download: (id) => pedir(`/api/downloads/${encodeURIComponent(id)}`),
   async acaoDownload(id, acao) {   // acao: reiniciar, pausar ou remover

@@ -37,12 +37,26 @@ class TesteImagens(unittest.TestCase):
     def _pedir(self, rota, **cabecalhos):
         return urllib.request.urlopen(urllib.request.Request(self.base + rota, headers=cabecalhos), timeout=20)
 
-    def test_pagina_e_capa_saem_em_avif(self):
+    def _tipo(self, rota):
+        with self._pedir(rota) as resposta:
+            return resposta.headers["Content-Type"]
+
+    def test_primeiro_pedido_nao_espera_e_o_seguinte_vem_em_avif(self):
         for rota in ("/img/p.png", "/capa/p.png"):
-            with self._pedir(rota) as resposta:
-                self.assertEqual(resposta.headers["Content-Type"], "image/avif", rota)
+            self.assertEqual(self._tipo(rota), "image/png", rota)
+            leitor.FILA_IMAGENS.esperar()
+            self.assertEqual(self._tipo(rota), "image/avif", rota)
+
+    def test_pedir_uma_pagina_adianta_as_seguintes(self):
+        Image.effect_noise((600, 900), 20).save(leitor.BIBLIOTECA / "q.png")
+        self._tipo("/img/p.png")
+        leitor.FILA_IMAGENS.esperar()
+        self.assertEqual(self._tipo("/img/q.png"), "image/avif")
 
     def test_imagem_que_o_navegador_ja_tem_responde_304(self):
+        with self._pedir("/img/p.png") as resposta:
+            etag = resposta.headers["ETag"]
+        leitor.FILA_IMAGENS.esperar()
         with self._pedir("/img/p.png") as resposta:
             etag = resposta.headers["ETag"]
         with self.assertRaises(urllib.error.HTTPError) as erro:

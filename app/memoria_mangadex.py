@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import threading
 from pathlib import Path
 
 import requests
@@ -26,11 +27,15 @@ CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 _UUID = re.compile(r"^[0-9a-f-]{36}$")
 
 log = logging.getLogger("memoria_mangadex")
+# No Windows não se troca um arquivo aberto: quem lê e quem grava (a fila) se revezam
+_TRAVA = threading.Lock()
 
 
 def _ler(arquivo: Path, padrao):
     try:
-        return json.loads(arquivo.read_text(encoding="utf-8")) if arquivo.is_file() else padrao
+        with _TRAVA:
+            texto = arquivo.read_text(encoding="utf-8") if arquivo.is_file() else None
+        return padrao if texto is None else json.loads(texto)
     except (OSError, ValueError) as e:
         log.error("Não li %s: %s", arquivo.name, e)
         return padrao
@@ -41,7 +46,8 @@ def gravar_json(arquivo: Path, dados) -> None:
     PASTA.mkdir(exist_ok=True)
     tmp = arquivo.with_suffix(".tmp")
     tmp.write_text(json.dumps(dados, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, arquivo)
+    with _TRAVA:
+        os.replace(tmp, arquivo)
 
 
 # ---------- capas ----------
@@ -59,7 +65,9 @@ def guardar_capa(sessao: requests.Session, manga_id: str, arquivo: str) -> str:
             resp = sessao.get(url_capa(manga_id, arquivo, 256), timeout=30)
             resp.raise_for_status()
             CAPAS.mkdir(parents=True, exist_ok=True)
-            destino.write_bytes(resp.content)
+            parcial = destino.with_suffix(".parte")   # fechar o app no meio não deixa capa cortada
+            parcial.write_bytes(resp.content)
+            os.replace(parcial, destino)
         except (requests.RequestException, OSError) as e:
             log.warning("Capa de %s não baixada: %s", manga_id, e)
     return f"/capa-md/{manga_id}.jpg" if destino.is_file() else ""

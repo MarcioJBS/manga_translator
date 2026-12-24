@@ -1,7 +1,8 @@
 // Telas fora do leitor: Início, Biblioteca, Histórico e a página de cada mangá.
 import { api, biblioteca, esc, haQuanto, historico, lidos, urlCapa } from "./dados.js";
 import { esqueletoGrade, esqueletoLinhas } from "./esqueleto.js";
-import { aplicarFiltros, htmlFiltros, htmlRecomendacoes } from "./extras.js";
+import { htmlFiltros, htmlRecomendacoes, parametrosFiltros } from "./extras.js";
+import { htmlPaginas, ligarPaginas, paginaAtual, POR_PAGINA } from "./paginas.js";
 
 const linkLer = (id, cap, pagina = 0) =>
   `#/ler/${encodeURIComponent(id)}/${encodeURIComponent(cap)}/${pagina + 1}`;
@@ -40,48 +41,58 @@ function linhaHistorico(m, h) {
   </a>`;
 }
 
-function comHistorico(mangas) {
+const LOTE_DE_IDS = 100;   // o máximo de itens que o servidor devolve de uma vez
+
+// Os mangás lidos no app, do mais recente ao mais antigo. Pede em lotes para não deixar nenhum de fora.
+async function comHistorico(busca) {
   const hist = historico.todos();
-  return mangas
-    .filter((m) => hist[m.id])
-    .map((m) => ({ m, h: hist[m.id] }))
-    .sort((a, b) => b.h.quando - a.h.quando);
+  const ids = Object.keys(hist);
+  const lotes = Array.from({ length: Math.ceil(ids.length / LOTE_DE_IDS) },
+    (_, i) => ids.slice(i * LOTE_DE_IDS, (i + 1) * LOTE_DE_IDS));
+  const respostas = await Promise.all(lotes.map((id) =>
+    api.paginaMangas({ pagina: 1, por_pagina: LOTE_DE_IDS, busca, id })));
+  return respostas.flatMap((r) => r.itens)
+    .map((m) => ({ m, h: hist[m.id] })).sort((a, b) => b.h.quando - a.h.quando);
 }
 
-const filtrar = (mangas, busca) =>
-  mangas.filter((m) => `${m.titulo} ${m.titulo_original}`.toLowerCase().includes(busca.toLowerCase()));
-
 export async function telaInicio(busca) {
-  const todas = filtrar(await api.mangas(), busca);
-  if (!todas.length) {
+  const filtros = parametrosFiltros();
+  const pagina = paginaAtual("inicio", JSON.stringify([busca, filtros]));
+  const [dados, recentes] = await Promise.all([
+    api.paginaMangas({ pagina, por_pagina: POR_PAGINA, busca, ...filtros }),
+    comHistorico(busca),
+  ]);
+  if (!dados.encontrados) {
     return busca
       ? `<p class="vazio">Nada encontrado para “${esc(busca)}”.</p>`
       : `<p class="vazio">Nenhum mangá em capitulos_baixados ainda.</p>`;
   }
-  const continuar = comHistorico(todas).slice(0, 4);
-  const mangas = aplicarFiltros(todas);
+  const continuar = dados.pagina === 1 ? recentes.slice(0, 4) : [];
   return `
     ${continuar.length ? `<h2 class="secao">Continuar lendo</h2>
       <div class="linhas">${continuar.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>` : ""}
     <h2 class="secao">Todos os mangás</h2>
-    ${htmlFiltros(todas)}
-    ${mangas.length ? `<div class="grade">${mangas.map(cartao).join("")}</div>`
-      : `<p class="vazio">Nenhum mangá com esses filtros.</p>`}`;
+    ${htmlFiltros(dados)}
+    ${dados.itens.length ? `<div class="grade">${dados.itens.map(cartao).join("")}</div>`
+      : `<p class="vazio">Nenhum mangá com esses filtros.</p>`}
+    ${htmlPaginas("inicio", dados)}`;
 }
 
 export async function telaBiblioteca(busca) {
-  const ids = new Set(biblioteca.ids());
-  const mangas = filtrar(await api.mangas(), busca).filter((m) => ids.has(m.id));
-  return `<h2 class="secao">Biblioteca</h2>` + (mangas.length
-    ? `<div class="grade">${mangas.map(cartao).join("")}</div>`
-    : `<p class="vazio">Sua biblioteca está vazia. Na página de um mangá, clique em “Adicionar à biblioteca”.</p>`);
+  const ids = biblioteca.ids();
+  const dados = ids.length
+    ? await api.paginaMangas({ pagina: paginaAtual("biblioteca", busca), por_pagina: POR_PAGINA, busca, id: ids })
+    : { itens: [], paginas: 1 };
+  return `<h2 class="secao">Biblioteca</h2>` + (dados.itens.length
+    ? `<div class="grade">${dados.itens.map(cartao).join("")}</div>${htmlPaginas("biblioteca", dados)}`
+    : `<p class="vazio">${busca && ids.length ? `Nada encontrado para “${esc(busca)}”.`
+      : "Sua biblioteca está vazia. Na página de um mangá, clique em “Adicionar à biblioteca”."}</p>`);
 }
 
 const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
 
 // Uma linha por mangá: a leitura mais recente no MangaDex e quantos capítulos ao todo.
-function linhasMangaDex(itens, mangas, busca) {
-  const locais = new Map(mangas.filter((m) => m.mangadex_id).map((m) => [m.mangadex_id, m.id]));
+function linhasMangaDex(itens) {
   const porManga = new Map();
   for (const h of itens) {
     const chave = h.manga_id || h.capitulo_id;
@@ -89,9 +100,8 @@ function linhasMangaDex(itens, mangas, busca) {
     porManga.set(chave, atual ? { ...atual, total: atual.total + 1 } : { ...h, total: 1 });
   }
   return [...porManga.values()]
-    .filter((h) => (h.manga_titulo || "").toLowerCase().includes(busca.toLowerCase()))
     .map((h) => {
-      const local = locais.get(h.manga_id);
+      const { local } = h;
       const link = local ? linkObra(local) : `https://mangadex.org/title/${esc(h.manga_id)}`;
       return `<a class="linha" href="${link}" ${local ? "" : 'target="_blank" rel="noopener"'}>
         ${h.capa_url ? `<img src="${esc(h.capa_url)}" alt="" loading="lazy">` : ""}
@@ -105,30 +115,41 @@ function linhasMangaDex(itens, mangas, busca) {
     }).join("");
 }
 
-function historicoMangaDexHtml(md, mangas, busca) {
-  const linhasMd = linhasMangaDex(md.itens, mangas, busca);
-  return (md.erro ? `<p class="vazio">${esc(md.erro)}</p>` : "")
-    + (linhasMd ? `<div class="linhas">${linhasMd}</div>`
+function historicoMangaDexHtml(md) {
+  const linhasMd = linhasMangaDex(md.itens);
+  return (md.sincronizando ? `<p class="sub-tela" role="status">Sincronizando em segundo plano…</p>` : "")
+    + (md.erro ? `<p class="vazio">${esc(md.erro)}</p>` : "")
+    + (linhasMd ? `<div class="linhas">${linhasMd}</div>${htmlPaginas("historico", md)}`
       : `<p class="vazio">Nada ainda. Conecte a conta em “Seguidos no MangaDex” e o histórico é salvo aqui.</p>`);
 }
 
+const CONSULTA_MS = 2000;     // enquanto sincroniza na fila, relê o resultado
 let ultimoHistoricoMd = "";   // redesenhar (ao buscar) não pisca a parte do MangaDex
 
 // O que é local aparece na hora; a parte do MangaDex (que sincroniza pela internet) chega depois.
 export async function telaHistorico(busca) {
-  const mangas = await api.mangas();
-  const itens = comHistorico(filtrar(mangas, busca));
+  const itens = await comHistorico(busca);
   const html = `<h2 class="secao">Lido aqui</h2>` + (itens.length
     ? `<div class="linhas">${itens.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>`
     : `<p class="vazio">Você ainda não leu nenhum capítulo no app.</p>`)
     + `<h2 class="secao">Lido no MangaDex <span class="num" style="color:var(--apagado);font-size:13px">cópia salva no seu computador</span></h2>`
     + `<div id="historico-md">${ultimoHistoricoMd || esqueletoLinhas(3)}</div>`;
-  const completar = async (raiz) => {
+  let vez = 0;   // cliques seguidos nas páginas: só o último desenha
+  const completar = async (raiz, sincronizar = true) => {
     const alvo = raiz.querySelector("#historico-md");
+    const meu = ++vez;
+    ligarPaginas(alvo, () => completar(raiz, false));   // os botões da cópia guardada já respondem
     try {
-      const md = await api.historicoMangaDex(true).catch((erro) => ({ itens: [], erro: erro.message }));
-      ultimoHistoricoMd = historicoMangaDexHtml(md, mangas, busca);
+      const params = { pagina: paginaAtual("historico", busca), por_pagina: POR_PAGINA, busca };
+      const md = await api.historicoMangaDex(sincronizar, params)
+        .catch((erro) => ({ itens: [], paginas: 1, erro: erro.message }));
+      if (meu !== vez) return;
+      ultimoHistoricoMd = historicoMangaDexHtml(md);
       alvo.innerHTML = ultimoHistoricoMd;
+      ligarPaginas(alvo, () => completar(raiz, false));
+      if (md.sincronizando) {
+        setTimeout(() => { if (alvo.isConnected && meu === vez) completar(raiz, false); }, CONSULTA_MS);
+      }
     } catch (erro) {
       console.error(erro);
       alvo.innerHTML = `<p class="vazio">Não deu para mostrar o histórico do MangaDex.</p>`;

@@ -1,9 +1,12 @@
 // Tela "Seguidos no MangaDex": os mangás que você segue na sua conta, com botão para
 // baixar (em português, se já existir no MangaDex) ou baixar e traduzir.
 import { api, esc } from "./dados.js";
+import { esqueletoGrade } from "./esqueleto.js";
+import { htmlPaginas, paginaAtual, POR_PAGINA } from "./paginas.js";
 
 const STATUS = ["Todos", "Lendo", "Planejo ler", "Em pausa", "Relendo", "Completo", "Abandonado"];
 let filtroStatus = "Todos";
+const CONSULTA_MS = 2000;   // enquanto a atualização está na fila, relê o resultado
 
 const COMO_CONFIGURAR = `
   <div class="vazio" style="text-align:left">
@@ -38,25 +41,38 @@ function cartao(m) {
 }
 
 export async function telaMangaDex(busca, atualizar) {
-  const dados = await api.seguidos(atualizar);
+  const dados = await api.paginaSeguidos({
+    pagina: paginaAtual("mangadex", JSON.stringify([busca, filtroStatus])), por_pagina: POR_PAGINA, busca,
+    leitura: filtroStatus === "Todos" ? "" : filtroStatus, atualizar: atualizar ? 1 : "",
+  });
   const topo = `<div class="titulo-tela"><h2 class="secao">Seguidos no MangaDex</h2>
     ${dados.configurado ? `<button class="botao contorno mini" id="atualizar-md">Atualizar</button>` : ""}</div>`;
-  if (!dados.configurado && !dados.mangas.length) return topo + COMO_CONFIGURAR;
+  if (!dados.configurado && !dados.total_geral) return topo + COMO_CONFIGURAR;
   const aviso = dados.erro ? `<p class="vazio">${esc(dados.erro)}</p>` : "";
-  const termo = busca.toLowerCase();
-  const lista = dados.mangas
-    .filter((m) => filtroStatus === "Todos" || m.leitura === filtroStatus)
-    .filter((m) => `${m.titulo} ${m.titulo_original}`.toLowerCase().includes(termo));
   const chips = STATUS.map((s) => {
-    const n = s === "Todos" ? dados.mangas.length : dados.mangas.filter((m) => m.leitura === s).length;
+    const n = s === "Todos" ? dados.total_geral : dados.contagens[s] || 0;
     return `<button class="chip ${s === filtroStatus ? "ligado" : ""}" data-status="${s}">${s} <span class="num">${n}</span></button>`;
   }).join("");
-  return `${topo}${aviso}<div class="chips">${chips}</div>` + (lista.length
-    ? `<div class="grade">${lista.map(cartao).join("")}</div>`
+  const andamento = dados.sincronizando
+    ? `<p class="sub-tela" data-sincronizando role="status">Atualizando em segundo plano…</p>` : "";
+  if (dados.sincronizando && !dados.total_geral) return topo + andamento + esqueletoGrade();
+  return `${topo}${andamento}${aviso}<div class="chips">${chips}</div>` + (dados.mangas.length
+    ? `<div class="grade">${dados.mangas.map(cartao).join("")}</div>${htmlPaginas("mangadex", dados)}`
     : `<p class="vazio">Nenhum mangá aqui.</p>`);
 }
 
 export function ligarMangaDex(raiz, redesenhar) {
+  const esperando = raiz.querySelector("[data-sincronizando]");
+  const consultar = () => setTimeout(async () => {
+    if (!esperando.isConnected) return;
+    try {
+      await redesenhar();
+    } catch (erro) {
+      console.error(erro);   // servidor fora por um instante: tenta de novo
+      consultar();
+    }
+  }, CONSULTA_MS);
+  if (esperando) consultar();
   raiz.querySelector("#atualizar-md")?.addEventListener("click", () => redesenhar(true));
   raiz.querySelectorAll("[data-status]").forEach((b) => b.addEventListener("click", () => {
     filtroStatus = b.dataset.status;
