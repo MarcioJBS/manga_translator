@@ -78,6 +78,18 @@ const cacheManga = new Map();
 
 export const api = {
   mangas: listaDeMangas,
+  todosMangas: () => pedir("/api/mangas?todos=1"),   // inclui os ocultos
+  ocultos: () => pedir("/api/ocultos"),
+  async ocultar(id, oculto) {
+    const resposta = await fetch("/api/ocultos", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tobi": "1" },
+      body: JSON.stringify({ id, oculto }),
+    });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    api.esquecer();   // as listas guardadas ainda têm o estado antigo
+    return resposta.json();
+  },
   paginaMangas: (params) => pedir(comConsulta("/api/mangas", params)),
   async manga(id) {
     if (!cacheManga.has(id)) cacheManga.set(id, pedir(`/api/manga/${encodeURIComponent(id)}`));

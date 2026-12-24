@@ -4,12 +4,13 @@ import { abrirLeitor, fecharLeitor } from "./ler.js";
 import { debounce } from "./debounce.js";
 import { esqueletoTela } from "./esqueleto.js";
 import { ligarPaginas } from "./paginas.js";
-import { ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
+import { esquecerTelas, ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
 import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
 import { ligarHosts, telaHosts } from "./hosts.js";
 import { acompanharNovidades, ligarNovidades, telaNovidades } from "./novidades.js";
+import { contadorDeCliques, ligarOcultos, telaOcultos } from "./ocultos.js";
 
 const conteudo = document.getElementById("conteudo");
 const busca = document.getElementById("busca");
@@ -100,6 +101,16 @@ async function mostrar() {
         if (pintar(await telaNovidades())) ligarNovidades(conteudo, desenhar);
       };
       await desenhar();
+    } else if (nome === "ocultos") {
+      const desenhar = async () => {
+        if (pintar(await telaOcultos(filtro))) ligarOcultos(conteudo, aoOcultar);
+      };
+      const aoOcultar = async () => {
+        esquecerTelas();
+        limparSugestoes();   // uma sugestão antiga mostraria o título recém-ocultado
+        await desenhar();
+      };
+      await desenhar();
     } else if (nome === "conquistas") {
       pintar(await telaConquistas());
     } else if (nome === "historico") {
@@ -147,6 +158,11 @@ function esperarServidor() {
   setTimeout(tentar, 3000);
 }
 
+function limparSugestoes() {
+  idPorTitulo = new Map();
+  sugestoes.replaceChildren();
+}
+
 async function sugerir(termo) {
   if (termo.length < SUGESTOES_MINIMO) return sugestoes.replaceChildren();
   try {
@@ -185,6 +201,14 @@ busca.addEventListener("input", (evento) => {
 });
 busca.addEventListener("keydown", (evento) => {
   if (evento.key === "Enter") abrirSugestao();
+});
+
+// A aba escondida: 5 cliques seguidos no nome do app (ele não aparece no menu).
+const cliqueSecreto = contadorDeCliques(5, 3000);
+document.querySelector(".marca").addEventListener("click", (evento) => {
+  if (!cliqueSecreto(evento.timeStamp)) return;
+  evento.preventDefault();   // senão o link do nome levaria de volta ao Início
+  location.hash = "#/ocultos";
 });
 
 document.getElementById("abrir-menu").addEventListener("click", () =>

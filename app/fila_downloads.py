@@ -16,6 +16,7 @@ from pathlib import Path
 
 import requests
 
+import ocultos
 import progresso
 from baixar_host import de_url
 from config_app import CONFIG
@@ -156,6 +157,8 @@ def iniciar_traducao(pasta: str, capitulos: list[str]) -> dict:
     if not escolhidos:
         return {"ok": False, "mensagem": "Escolha pelo menos um capítulo que falte traduzir."}
     ocupado = _traducao_em_curso()
+    if ocupado in ocultos.ids():   # não citar o título (nem mandar pausar: não aparece em Downloads)
+        return {"ok": False, "mensagem": "Já há uma tradução em andamento. Espere terminar."}
     if ocupado:
         return {"ok": False, "mensagem": f"Já estou traduzindo “{ocupado}”. Espere terminar ou pause."}
     download_id = "traducao~" + hashlib.sha1(obra.name.encode("utf-8")).hexdigest()[:16]

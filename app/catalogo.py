@@ -5,6 +5,7 @@ import logging
 from urllib.parse import urljoin, urlparse
 
 import fila_downloads as filas
+import ocultos
 from baixar_host import BIBLIOTECA, nome_de_pasta
 from hosts import HOSTS, ErroHost, Host, Obra
 from hosts.base import eh_adulto
@@ -33,6 +34,11 @@ def _cartao(host: Host, codigo: str, obra: Obra) -> dict:
             "na_fila": filas.na_fila(f"{codigo}~{obra.id}")}
 
 
+def _oculta(codigo: str, obra: Obra, escondidos: ocultos.Escondidos) -> bool:
+    return (nome_de_pasta(obra.titulo) in escondidos.pastas or f"{codigo}~{obra.id}" in escondidos.downloads
+            or escondidos.tem_titulo(obra.titulo))
+
+
 def buscar(codigo: str, pagina: int = 1, busca: str = "") -> dict:
     """Uma página do catálogo (ou da busca) do host. Falha do site vira mensagem em "erro"."""
     pagina = min(max(pagina, 1), PAGINA_MAXIMA)
@@ -42,7 +48,9 @@ def buscar(codigo: str, pagina: int = 1, busca: str = "") -> dict:
         return {**vazio, "erro": f"Host desconhecido: {codigo}"}
     try:
         obras = host.listar(pagina, busca.strip()[:BUSCA_MAXIMA])
-        cartoes = [_cartao(host, codigo, o) for o in obras if not eh_adulto(o.titulo)]
+        escondidos = ocultos.escondidos(BIBLIOTECA)
+        cartoes = [_cartao(host, codigo, o) for o in obras
+                   if not eh_adulto(o.titulo) and not _oculta(codigo, o, escondidos)]
     except ErroHost as e:
         return {**vazio, "erro": str(e)}
     except (AttributeError, KeyError, TypeError, ValueError) as e:   # o site mudou o formato

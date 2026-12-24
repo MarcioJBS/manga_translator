@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -31,6 +32,7 @@ import fila_downloads as filas
 import memoria_mangadex as memoria
 import miniaturas
 import novidades
+import ocultos
 import paginacao
 import tarefas
 from mangadex_conta import ContaMangaDex, ErroConta
@@ -59,7 +61,7 @@ _NAVEGADORES_APP = (
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _ACAO_DOWNLOAD = re.compile(r"^/api/downloads/([^/]+)/(reiniciar|pausar|remover)$")
 _ROTAS_POST = ("/api/mangadex/baixar", "/api/downloads", "/api/novidades/verificar", "/api/novidades/baixar", "/api/traduzir",
-               "/api/hosts/baixar")
+               "/api/hosts/baixar", "/api/ocultos")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
 CORPO_MAXIMO = 32_768               # a lista de capítulos a traduzir é o maior pedido
 
@@ -228,19 +230,56 @@ def atualizar_indice() -> None:
     FILA_INDICE.enfileirar("biblioteca", reindexar)
 
 
-def listar_mangas() -> list[dict]:
-    mangas = [resumo_indexado(m) for m in _pastas_de_mangas()]
+def _pastas_visiveis() -> list[Path]:
+    escondidos = ocultos.ids()
+    return [m for m in _pastas_de_mangas() if m.name not in escondidos]
+
+
+def listar_mangas(todos: bool = False) -> list[dict]:
+    """todos: inclui os ocultos (as conquistas contam tudo o que foi lido)."""
+    mangas = [resumo_indexado(m) for m in (_pastas_de_mangas() if todos else _pastas_visiveis())]
     atualizar_indice()
     return mangas
 
 
 def pagina_de_mangas(consulta: dict) -> dict:
     """Os capítulos vêm do índice, e só de quem aparece na página (ou de todos, no filtro por tradução)."""
-    pastas = {m.name: m for m in _pastas_de_mangas()}
+    pastas = {m.name: m for m in _pastas_visiveis()}
     pagina = paginacao.pagina_mangas([dados_do_manga(m) for m in pastas.values()], consulta,
                                      detalhar=lambda ficha: resumo_indexado(pastas[ficha["id"]]))
     atualizar_indice()
     return pagina
+
+
+def mangas_para_ocultar() -> list[dict]:
+    """A aba escondida: todos os mangás baixados, marcando os ocultos."""
+    escondidos = ocultos.ids()
+    return [{**m, "oculto": m["id"] in escondidos} for m in listar_mangas(todos=True)]
+
+
+def sem_ocultos(itens: list[dict], e_oculto: Callable[[dict, ocultos.Escondidos], bool]) -> list[dict]:
+    escondidos = ocultos.escondidos(BIBLIOTECA)
+    return [i for i in itens if not e_oculto(i, escondidos)]
+
+
+def _novidade_oculta(item: dict, e: ocultos.Escondidos) -> bool:
+    chave = item["chave"]
+    return (item.get("pasta") in e.pastas or chave.removeprefix("md:") in e.mangadex
+            or chave.replace(":", "~", 1) in e.downloads or e.tem_titulo(item.get("titulo")))
+
+
+def _download_oculto(download: dict, e: ocultos.Escondidos) -> bool:
+    return (download.get("pasta") in e.pastas or download["id"] in e.mangadex | e.downloads
+            or e.tem_titulo(download.get("titulo")))
+
+
+def novidades_visiveis() -> dict:
+    dados = novidades.resumo()
+    return {**dados, "itens": sem_ocultos(dados["itens"], _novidade_oculta)}
+
+
+def downloads_visiveis() -> dict:
+    return {grupo: sem_ocultos(itens, _download_oculto) for grupo, itens in filas.listar().items()}
 
 
 def caminho_seguro(relativo: str) -> Path | None:
@@ -275,14 +314,18 @@ def _erro_da_fila(chave: str) -> str:
     return f"{erro} Mostrando a cópia salva." if erro else ""
 
 
-def historico_do_mangadex(sincronizar: bool) -> dict:
+def historico_do_mangadex(sincronizar: bool, todos: bool = False) -> dict:
     """A cópia salva na hora; a sincronização com o MangaDex vai para a fila."""
     if sincronizar and CONTA.configurada():
         FILA_MANGADEX.enfileirar("historico", lambda: memoria.sincronizar_historico(CONTA))
     # perguntar ANTES de ler: se terminar no meio, a tela consulta mais uma vez em vez de parar com dado velho
     sincronizando = FILA_MANGADEX.pendente("historico")
-    return {**memoria.historico(CONTA, False), "erro": _erro_da_fila("historico"),
-            "sincronizando": sincronizando}
+    dados = {**memoria.historico(CONTA, False), "erro": _erro_da_fila("historico"),
+             "sincronizando": sincronizando}
+    if todos:
+        return dados
+    return {**dados, "itens": sem_ocultos(dados["itens"], lambda h, e:
+                                          h.get("manga_id") in e.mangadex or e.tem_titulo(h.get("manga_titulo")))}
 
 
 def seguidos_do_mangadex(atualizar: bool) -> dict:
@@ -294,7 +337,8 @@ def seguidos_do_mangadex(atualizar: bool) -> dict:
         if atualizar or idade is None or idade > SEGUIDOS_VALIDADE_S:
             FILA_MANGADEX.enfileirar(chave, lambda: memoria.salvar_seguidos(CONTA, CONTA.seguidos(atualizar)))
     sincronizando = FILA_MANGADEX.pendente("seguidos") or FILA_MANGADEX.pendente("seguidos-atualizar")
-    mangas = memoria.ler_seguidos()
+    mangas = sem_ocultos(memoria.ler_seguidos(), lambda m, e:
+                         m["mangadex_id"] in e.mangadex or e.tem_titulo(m.get("titulo")))
     if not CONTA.configurada() and not mangas:
         return {"configurado": False, "mangas": []}
     locais = locais_por_mangadex()
@@ -343,7 +387,10 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota in ("/", "/index.html"):
                 return self._inicio()
             if rota == "/api/mangas":
-                return self._json(pagina_de_mangas(consulta) if paginado else listar_mangas())
+                return self._json(pagina_de_mangas(consulta) if paginado
+                                  else listar_mangas(consulta.get("todos") == ["1"]))
+            if rota == "/api/ocultos":
+                return self._json(mangas_para_ocultar())
             if rota == "/api/hosts":
                 return self._json(catalogo.listar_hosts())
             if rota.startswith("/api/hosts/"):
@@ -361,7 +408,7 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota.startswith("/img/"):
                 return self._imagem(rota[len("/img/"):])
             if rota == "/api/mangadex/historico":
-                dados = historico_do_mangadex(consulta.get("sincronizar") == ["1"])
+                dados = historico_do_mangadex(consulta.get("sincronizar") == ["1"], consulta.get("todos") == ["1"])
                 return self._json(paginacao.pagina_historico(dados, locais_por_mangadex(), consulta)
                                   if paginado else dados)
             if rota.startswith("/capa-md/") and rota.endswith(".jpg"):
@@ -370,14 +417,14 @@ class Leitor(SimpleHTTPRequestHandler):
                     return self.send_error(HTTPStatus.NOT_FOUND)
                 return self._arquivo(capa)
             if rota == "/api/downloads":
-                return self._json(filas.listar())
+                return self._json(downloads_visiveis())
             if rota.startswith("/api/downloads/"):
                 dados = filas.detalhe(rota[len("/api/downloads/"):])
                 if dados is None:
                     return self.send_error(HTTPStatus.NOT_FOUND, "Download nao encontrado")
                 return self._json(dados)
             if rota == "/api/novidades":
-                return self._json(novidades.resumo())
+                return self._json(novidades_visiveis())
             if rota == "/api/mangadex/seguidos":
                 dados = seguidos_do_mangadex(consulta.get("atualizar") == ["1"])
                 return self._json(paginacao.pagina_seguidos(dados, consulta) if paginado else dados)
@@ -408,6 +455,13 @@ class Leitor(SimpleHTTPRequestHandler):
             corpo = {}
         if not isinstance(corpo, dict):
             corpo = {}
+        if rota == "/api/ocultos":
+            manga_id, oculto = corpo.get("id"), corpo.get("oculto")
+            manga = manga_seguro(manga_id) if isinstance(manga_id, str) else None
+            if manga is None or not isinstance(oculto, bool):
+                return self.send_error(HTTPStatus.BAD_REQUEST, "pedido invalido")
+            ocultos.mudar(manga.name, oculto)
+            return self._json({"ok": True})
         if rota == "/api/traduzir":
             obra, caps = corpo.get("id"), corpo.get("caps")
             if not isinstance(obra, str) or not isinstance(caps, list) or not all(isinstance(c, str) for c in caps):

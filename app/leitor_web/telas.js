@@ -236,6 +236,12 @@ function ligarTraduzir(raiz, id) {
 
 const parecidosVistos = new Map();   // redesenhar a página não pisca os Parecidos
 
+// Depois de ocultar um mangá, o que foi guardado para não piscar ainda o mostraria.
+export function esquecerTelas() {
+  ultimoHistoricoMd = "";
+  parecidosVistos.clear();
+}
+
 async function completarParecidos(raiz, id) {
   const alvo = raiz.querySelector("#parecidos");
   if (!alvo) return;

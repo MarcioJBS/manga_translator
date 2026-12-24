@@ -79,8 +79,8 @@ const xpDoNivel = (n) => 50 * (n - 1) ** 2;
 
 async function estatisticas() {
   const [mangas, md] = await Promise.all([
-    api.mangas(),
-    api.historicoMangaDex(false).then((d) => d.itens).catch(() => []),
+    api.todosMangas(),   // ocultar um mangá não tira os pontos de quem o leu
+    api.historicoMangaDex(false, { todos: 1 }).then((d) => d.itens).catch(() => []),
   ]);
   const porManga = mangas.map((m) => ({ m, lidos: lidos.de(m.id) }));
   const capsApp = porManga.reduce((s, x) => s + x.lidos.size, 0);
