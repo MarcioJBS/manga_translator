@@ -47,11 +47,14 @@ function parecenca(a, b) {
 
 export async function htmlRecomendacoes(m) {
   if (!m.tags.length) return "";
-  const locais = (await api.mangas()).filter((o) => o.id !== m.id)
+  const [mangas, seguidos] = await Promise.all([
+    api.mangas(),
+    api.seguidos().then((d) => d.mangas).catch(() => []),
+  ]);
+  const locais = mangas.filter((o) => o.id !== m.id)
     .map((o) => ({ titulo: o.titulo, capa: o.capa ? urlCapa(o.capa) : "", tags: o.tags,
                    link: `#/manga/${encodeURIComponent(o.id)}`, onde: "Na sua pasta", mdId: o.mangadex_id }));
   const idsLocais = new Set(locais.map((o) => o.mdId).filter(Boolean).concat(m.mangadex_id || []));
-  const seguidos = await api.seguidos().then((d) => d.mangas).catch(() => []);
   const remotos = seguidos.filter((s) => !idsLocais.has(s.mangadex_id))
     .map((s) => ({ titulo: s.titulo, capa: s.capa_url, tags: s.tags || [], onde: "Seguido no MangaDex",
                    link: `https://mangadex.org/title/${encodeURIComponent(s.mangadex_id)}`, externo: true }));
@@ -75,8 +78,10 @@ const nivelDe = (xp) => Math.floor(Math.sqrt(xp / 50)) + 1;
 const xpDoNivel = (n) => 50 * (n - 1) ** 2;
 
 async function estatisticas() {
-  const mangas = await api.mangas();
-  const md = await api.historicoMangaDex(false).then((d) => d.itens).catch(() => []);
+  const [mangas, md] = await Promise.all([
+    api.mangas(),
+    api.historicoMangaDex(false).then((d) => d.itens).catch(() => []),
+  ]);
   const porManga = mangas.map((m) => ({ m, lidos: lidos.de(m.id) }));
   const capsApp = porManga.reduce((s, x) => s + x.lidos.size, 0);
   const completos = porManga.filter(({ m, lidos: l }) =>

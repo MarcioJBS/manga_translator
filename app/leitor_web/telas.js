@@ -128,6 +128,10 @@ let ultimoHistoricoMd = "";   // redesenhar (ao buscar) não pisca a parte do Ma
 
 // O que é local aparece na hora; a parte do MangaDex (que sincroniza pela internet) chega depois.
 export async function telaHistorico(busca) {
+  const pedirMangaDex = (sincronizar) => api.historicoMangaDex(sincronizar,
+    { pagina: paginaAtual("historico", busca), por_pagina: POR_PAGINA, busca })
+    .catch((erro) => ({ itens: [], paginas: 1, erro: erro.message }));
+  let adiantado = pedirMangaDex(true);   // sai junto com o histórico local
   const itens = await comHistorico(busca);
   const html = `<h2 class="secao">Lido aqui</h2>` + (itens.length
     ? `<div class="linhas">${itens.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>`
@@ -140,9 +144,9 @@ export async function telaHistorico(busca) {
     const meu = ++vez;
     ligarPaginas(alvo, () => completar(raiz, false));   // os botões da cópia guardada já respondem
     try {
-      const params = { pagina: paginaAtual("historico", busca), por_pagina: POR_PAGINA, busca };
-      const md = await api.historicoMangaDex(sincronizar, params)
-        .catch((erro) => ({ itens: [], paginas: 1, erro: erro.message }));
+      const pedido = adiantado || pedirMangaDex(sincronizar);
+      adiantado = null;
+      const md = await pedido;
       if (meu !== vez) return;
       ultimoHistoricoMd = historicoMangaDexHtml(md);
       alvo.innerHTML = ultimoHistoricoMd;

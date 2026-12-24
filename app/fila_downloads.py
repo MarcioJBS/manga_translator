@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -114,8 +115,9 @@ def iniciar(manga_id: str, modo: str = "auto", a_partir: float | None = None) ->
     if na_fila(manga_id):
         return {"ok": True, "mensagem": "Esse mangá já está sendo baixado."}
     try:
-        attrs = _consultar_obra(manga_id)
-        tem_pt = _tem_pt(manga_id)
+        with ThreadPoolExecutor(max_workers=2) as juntas:   # uma não depende da outra
+            obra, portugues = juntas.submit(_consultar_obra, manga_id), juntas.submit(_tem_pt, manga_id)
+            attrs, tem_pt = obra.result(), portugues.result()
     except requests.RequestException as e:
         return {"ok": False, "mensagem": f"Sem conexão com o MangaDex: {e}"}
     if modo == "pt-br" and not tem_pt:
