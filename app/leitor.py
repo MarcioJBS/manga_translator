@@ -7,6 +7,9 @@ a página de cada mangá e o leitor. Só atende o próprio computador (127.0.0.1
 """
 from __future__ import annotations
 
+import functools
+import gzip
+import hashlib
 import json
 import os
 import subprocess
@@ -15,6 +18,7 @@ import mimetypes
 import re
 import sys
 import threading
+import time
 import webbrowser
 from http import HTTPStatus
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -65,6 +69,9 @@ FILA_IMAGENS = tarefas.Fila("imagens", trabalhadores=2)
 FILA_MANGADEX = tarefas.Fila("mangadex")   # um só: os dois trabalhos gravam em dados_usuario/
 SEGUIDOS_VALIDADE_S = 600
 PAGINAS_ADIANTE = 4                        # convertidas antes de você chegar nelas
+TEXTOS = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+COMPRIMIR_A_PARTIR = 256                   # menor que isso o Gzip não compensa
+RECENTE_NS = 2_000_000_000                 # mexido há menos que isso: a data ainda não é confiável
 
 
 def _numero(cap: Path) -> float:
@@ -72,26 +79,47 @@ def _numero(cap: Path) -> float:
     return float(m.group(1)) if m else float("inf")
 
 
+@functools.lru_cache(maxsize=8192)
+def _listar_imagens(pasta: Path, mudou_em: int) -> tuple[str, ...]:
+    """A data da pasta muda quando entra ou sai arquivo, e faz parte da chave do cache."""
+    return tuple(sorted(p.name for p in pasta.iterdir() if p.suffix.lower() in IMAGENS))
+
+
+def _recente(mudou_em: int) -> bool:
+    """O Windows pode não mudar a data entre duas gravações seguidas (um download em curso)."""
+    return time.time_ns() - mudou_em < RECENTE_NS
+
+
+def _imagens_ou_nada(pasta: Path) -> list[str] | None:
+    """As imagens da pasta, ou None se ela não existe. Uma só consulta ao disco quando já está em cache."""
+    try:
+        mudou_em = pasta.stat().st_mtime_ns
+        listar = _listar_imagens.__wrapped__ if _recente(mudou_em) else _listar_imagens
+        return list(listar(pasta, mudou_em))
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
 def _imagens(pasta: Path) -> list[str]:
-    if not pasta.is_dir():
-        return []
-    return sorted(p.name for p in pasta.iterdir() if p.suffix.lower() in IMAGENS)
+    return _imagens_ou_nada(pasta) or []
 
 
 def _capitulos(manga: Path) -> list[dict]:
-    caps = [c for c in manga.iterdir() if c.is_dir() and ((c / "originais").is_dir() or _imagens(c))]
+    with os.scandir(manga) as itens:   # já diz o que é pasta, sem perguntar ao disco um por um
+        pastas = sorted((manga / i.name for i in itens if i.is_dir()), key=_numero)
     lista = []
-    for cap in sorted(caps, key=_numero):
-        if not (cap / "originais").is_dir():
+    for cap in pastas:
+        originais = _imagens_ou_nada(cap / "originais")
+        if originais is None:
             # Capítulo já em português, com as páginas soltas na pasta do capítulo
             soltas = _imagens(cap)
-            lista.append({
-                "nome": cap.name, "numero": _numero(cap), "solta": True,
-                "paginas": [{"arquivo": n, "traduzida": True, "solta": True} for n in soltas],
-                "total": len(soltas), "traduzidas": len(soltas),
-            })
+            if soltas:
+                lista.append({
+                    "nome": cap.name, "numero": _numero(cap), "solta": True,
+                    "paginas": [{"arquivo": n, "traduzida": True, "solta": True} for n in soltas],
+                    "total": len(soltas), "traduzidas": len(soltas),
+                })
             continue
-        originais = _imagens(cap / "originais")
         traduzidas = set(_imagens(cap / "traduzidas_ptbr"))
         lista.append({
             "nome": cap.name,
@@ -103,16 +131,28 @@ def _capitulos(manga: Path) -> list[dict]:
     return lista
 
 
-def _info(manga: Path) -> dict:
-    arquivo = manga / INFO_ARQUIVO
-    if not arquivo.is_file():
-        return {}
+@functools.lru_cache(maxsize=4096)
+def _ler_info(arquivo: Path, mudou_em: int, tamanho: int) -> dict:
+    """Lido uma vez por versão do arquivo. Falha de leitura (OSError) sobe e não fica no cache."""
     try:
         dados = json.loads(arquivo.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as e:
-        log.warning("info.json inválido em %s: %s", manga.name, e)
+    except ValueError as e:
+        log.warning("info.json inválido em %s: %s", arquivo.parent.name, e)
         return {}
     return dados if isinstance(dados, dict) else {}
+
+
+def _info(manga: Path) -> dict:
+    arquivo = manga / INFO_ARQUIVO
+    try:
+        dados = arquivo.stat()
+        ler = _ler_info.__wrapped__ if _recente(dados.st_mtime_ns) else _ler_info
+        return ler(arquivo, dados.st_mtime_ns, dados.st_size)
+    except FileNotFoundError:
+        return {}
+    except OSError as e:
+        log.warning("Não li o info.json de %s: %s", manga.name, e)
+        return {}
 
 
 def _capa(manga: Path, caps: list[dict]) -> str | None:
@@ -126,12 +166,9 @@ def _capa(manga: Path, caps: list[dict]) -> str | None:
     return None
 
 
-def resumo_manga(manga: Path, com_paginas: bool = False) -> dict:
-    caps = _capitulos(manga)
+def dados_do_manga(manga: Path) -> dict:
+    """O que se sabe sem abrir os capítulos: é o bastante para buscar, filtrar e ordenar."""
     info = _info(manga)
-    capa = _capa(manga, caps)   # antes de tirar as páginas, para não ler as pastas de novo
-    if not com_paginas:
-        caps = [{k: v for k, v in c.items() if k != "paginas"} for c in caps]
     return {
         "id": manga.name,
         "titulo": info.get("titulo") or manga.name,
@@ -142,16 +179,33 @@ def resumo_manga(manga: Path, com_paginas: bool = False) -> dict:
         "ano": info.get("ano", ""),
         "status": info.get("status", ""),
         "mangadex_id": info.get("mangadex_id", ""),
-        "capa": capa,
-        "capitulos": caps,
     }
 
 
-def listar_mangas() -> list[dict]:
+def resumo_manga(manga: Path, com_paginas: bool = False) -> dict:
+    caps = _capitulos(manga)
+    capa = _capa(manga, caps)   # antes de tirar as páginas, para não ler as pastas de novo
+    if not com_paginas:
+        caps = [{k: v for k, v in c.items() if k != "paginas"} for c in caps]
+    return {**dados_do_manga(manga), "capa": capa, "capitulos": caps}
+
+
+def _pastas_de_mangas() -> list[Path]:
     if not BIBLIOTECA.is_dir():
         return []
     mangas = [m for m in BIBLIOTECA.iterdir() if m.is_dir() and not m.name.startswith(".")]
-    return [resumo_manga(m) for m in sorted(mangas, key=lambda m: m.name.lower())]
+    return sorted(mangas, key=lambda m: m.name.lower())
+
+
+def listar_mangas() -> list[dict]:
+    return [resumo_manga(m) for m in _pastas_de_mangas()]
+
+
+def pagina_de_mangas(consulta: dict) -> dict:
+    """Só abre os capítulos de quem aparece na página (ou de todos, no filtro por tradução)."""
+    pastas = {m.name: m for m in _pastas_de_mangas()}
+    return paginacao.pagina_mangas([dados_do_manga(m) for m in pastas.values()], consulta,
+                                   detalhar=lambda ficha: resumo_manga(pastas[ficha["id"]]))
 
 
 def caminho_seguro(relativo: str) -> Path | None:
@@ -254,8 +308,7 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota in ("/", "/index.html"):
                 return self._inicio()
             if rota == "/api/mangas":
-                mangas = listar_mangas()
-                return self._json(paginacao.pagina_mangas(mangas, consulta) if paginado else mangas)
+                return self._json(pagina_de_mangas(consulta) if paginado else listar_mangas())
             if rota == "/api/hosts":
                 return self._json(catalogo.listar_hosts())
             if rota.startswith("/api/hosts/"):
@@ -296,6 +349,9 @@ class Leitor(SimpleHTTPRequestHandler):
         except OSError as e:
             log.error("Erro lendo %s: %s", rota, e)
             return self.send_error(HTTPStatus.INTERNAL_SERVER_ERROR, "Erro lendo a pasta")
+        estatico = Path(self.translate_path(self.path))   # o translate_path já barra ../
+        if estatico.suffix in TEXTOS and estatico.is_file():
+            return self._texto(estatico.read_bytes(), TEXTOS[estatico.suffix])
         return super().do_GET()
 
     def do_POST(self):
@@ -342,9 +398,35 @@ class Leitor(SimpleHTTPRequestHandler):
 
     def _json(self, dados) -> None:
         corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        corpo, compressao = self._comprimir(corpo)
+        self._enviar(corpo, "application/json; charset=utf-8", {**compressao, "Cache-Control": "no-store"})
+
+    def _texto(self, corpo: bytes, tipo: str) -> None:
+        """HTML, JS e CSS: comprimidos, e com ETag para o navegador não baixar de novo."""
+        corpo, compressao = self._comprimir(corpo)
+        etag = f'"{hashlib.sha1(corpo).hexdigest()}"'
+        cabecalhos = {**compressao, "ETag": etag, "Cache-Control": "no-cache"}
+        if self.headers.get("If-None-Match") == etag:
+            return self._nao_mudou(etag)
+        self._enviar(corpo, f"{tipo}; charset=utf-8", cabecalhos)
+
+    def _comprimir(self, corpo: bytes) -> tuple[bytes, dict]:
+        aceita = "gzip" in self.headers.get("Accept-Encoding", "")
+        if not aceita or len(corpo) < COMPRIMIR_A_PARTIR:
+            return corpo, {"Vary": "Accept-Encoding"}
+        return gzip.compress(corpo, compresslevel=6, mtime=0), {   # mtime fixo: mesmo ETag sempre
+            "Vary": "Accept-Encoding", "Content-Encoding": "gzip"}
+
+    def _nao_mudou(self, etag: str) -> None:
+        self.send_response(HTTPStatus.NOT_MODIFIED)
+        self.send_header("ETag", etag)
+        self.end_headers()
+
+    def _enviar(self, corpo: bytes, tipo: str, cabecalhos: dict) -> None:
         self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", tipo)
+        for nome, valor in cabecalhos.items():
+            self.send_header(nome, valor)
         self.send_header("Content-Length", str(len(corpo)))
         self.end_headers()
         self.wfile.write(corpo)
@@ -366,29 +448,16 @@ class Leitor(SimpleHTTPRequestHandler):
         return self._arquivo(versao_leve(arquivo, MINIATURAS, miniaturas.gerar))
 
     def _inicio(self) -> None:
-        corpo = cdn.pagina_inicial(ESTATICOS, cdn.CONFIG_CDN)
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(corpo)))
-        self.end_headers()
-        self.wfile.write(corpo)
+        self._texto(cdn.pagina_inicial(ESTATICOS, cdn.CONFIG_CDN), TEXTOS[".html"])
 
     def _arquivo(self, arquivo: Path) -> None:
         dados = arquivo.stat()
         etag = f'"{dados.st_mtime_ns:x}-{dados.st_size:x}"'
         if self.headers.get("If-None-Match") == etag:   # o navegador já tem essa imagem
-            self.send_response(HTTPStatus.NOT_MODIFIED)
-            self.send_header("ETag", etag)
-            self.end_headers()
-            return
-        corpo = arquivo.read_bytes()
-        self.send_response(HTTPStatus.OK)
-        self.send_header("Content-Type", mimetypes.guess_type(arquivo.name)[0] or "image/jpeg")
-        self.send_header("Cache-Control", "no-cache")
-        self.send_header("ETag", etag)
-        self.send_header("Content-Length", str(len(corpo)))
-        self.end_headers()
-        self.wfile.write(corpo)
+            return self._nao_mudou(etag)
+        # imagem já é comprimida: passar Gzip nela só gastaria tempo
+        self._enviar(arquivo.read_bytes(), mimetypes.guess_type(arquivo.name)[0] or "image/jpeg",
+                     {"Cache-Control": "no-cache", "ETag": etag})
 
 
 def abrir_janela(url: str) -> None:

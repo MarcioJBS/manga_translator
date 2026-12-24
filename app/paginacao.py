@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import unicodedata
 from collections import Counter
+from collections.abc import Callable
 
 POR_PAGINA = 24
 POR_PAGINA_MAXIMO = 100
@@ -42,16 +43,23 @@ def _traducao_serve(manga: dict, filtro: str) -> bool:
     return filtro != "alguma" or bool(feitas)
 
 
-def pagina_mangas(mangas: list[dict], consulta: dict) -> dict:
-    """Busca, ids (biblioteca, histórico) e os filtros da busca avançada, já paginados."""
+def pagina_mangas(mangas: list[dict], consulta: dict,
+                  detalhar: Callable[[dict], dict] = lambda manga: manga) -> dict:
+    """Busca, ids (biblioteca, histórico) e os filtros da busca avançada, já paginados.
+
+    `detalhar` completa a ficha com os capítulos; só é chamado para quem precisa deles.
+    """
     termo, ids = _um(consulta, "busca").lower(), set(consulta.get("id", []))
     encontrados = [m for m in mangas if _tem_o_termo(m, termo) and (not ids or m["id"] in ids)]
     tags, status = set(consulta.get("tag", [])), _um(consulta, "status_obra")
     traducao = _um(consulta, "traducao")
     filtrados = [m for m in encontrados
-                 if tags <= set(m["tags"]) and (not status or m["status"] == status)
-                 and _traducao_serve(m, traducao)]
-    return {**paginar(filtrados, consulta),
+                 if tags <= set(m["tags"]) and (not status or m["status"] == status)]
+    if traducao:   # só este filtro precisa abrir os capítulos de todos os candidatos
+        filtrados = [d for d in map(detalhar, filtrados) if _traducao_serve(d, traducao)]
+        detalhar = lambda manga: manga
+    pagina = paginar(filtrados, consulta)
+    return {**pagina, "itens": [detalhar(m) for m in pagina["itens"]],
             "total_geral": len(mangas), "encontrados": len(encontrados),
             "tags": sorted({t for m in encontrados for t in m["tags"]}, key=_ordem),
             "status": sorted({m["status"] for m in encontrados if m["status"]})}
