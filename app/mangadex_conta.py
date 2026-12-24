@@ -33,6 +33,20 @@ STATUS_LEITURA_PT = {
 log = logging.getLogger("mangadex_conta")
 
 
+TOKEN_SEM_CONTA = "Invalid token sub format"
+AVISO_TOKEN_SEM_CONTA = ("Falha do MangaDex: o login funciona, mas a API recusa o token da sua conta. Sua senha "
+                         "está certa. Se você tem um API client criado antes de 4/12, use os dados dele em "
+                         "mangadex_conta.txt; se não, é esperar a correção deles.")
+
+
+def _token_sem_conta(resposta: requests.Response) -> bool:
+    try:
+        erros = resposta.json().get("errors") or []
+    except ValueError:
+        return False
+    return any(e.get("detail") == TOKEN_SEM_CONTA for e in erros)
+
+
 class ErroConta(Exception):
     """Problema de login ou de acesso à conta, com mensagem para mostrar na tela."""
 
@@ -120,6 +134,8 @@ class ContaMangaDex:
         if resp.status_code == 401:
             self._acesso = None
             raise ErroConta("O MangaDex pediu login de novo. Tente atualizar.")
+        if resp.status_code == 400 and _token_sem_conta(resp):
+            raise ErroConta(AVISO_TOKEN_SEM_CONTA)
         if resp.status_code != 200:
             raise ErroConta(f"O MangaDex respondeu {resp.status_code} em {caminho}.")
         return resp.json()
