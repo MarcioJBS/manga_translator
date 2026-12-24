@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
@@ -23,6 +24,7 @@ HISTORICO = PASTA / "historico_mangadex.json"
 SEGUIDOS = PASTA / "seguidos_mangadex.json"
 CAPAS = PASTA / "capas"
 LOTE = 100                     # máximo de ids por pedido em /chapter e /manga
+CAPAS_JUNTAS = 4
 CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 _UUID = re.compile(r"^[0-9a-f-]{36}$")
 
@@ -73,15 +75,19 @@ def guardar_capa(sessao: requests.Session, manga_id: str, arquivo: str) -> str:
     return f"/capa-md/{manga_id}.jpg" if destino.is_file() else ""
 
 
+def guardar_capas(sessao: requests.Session, capas: list[tuple[str, str]]) -> list[str]:
+    """Várias capas de uma vez (id, arquivo), poucas por vez para não abusar do MangaDex."""
+    with ThreadPoolExecutor(max_workers=CAPAS_JUNTAS) as juntas:
+        return list(juntas.map(lambda capa: guardar_capa(sessao, *capa), capas))
+
+
 # ---------- seguidos ----------
 def salvar_seguidos(conta: ContaMangaDex, lista: list[dict]) -> list[dict]:
     """Guarda a lista (com capa local). Mangá que sumiu da conta continua salvo, marcado."""
     antigos = {m["mangadex_id"]: m for m in _ler(SEGUIDOS, [])}
-    atuais = {}
-    for m in lista:
-        atuais[m["mangadex_id"]] = {**m, "capa_url": guardar_capa(conta.sessao, m["mangadex_id"],
-                                                                  m.get("capa_mangadex", "")),
-                                    "fora_da_conta": False}
+    capas = guardar_capas(conta.sessao, [(m["mangadex_id"], m.get("capa_mangadex", "")) for m in lista])
+    atuais = {m["mangadex_id"]: {**m, "capa_url": capa, "fora_da_conta": False}
+              for m, capa in zip(lista, capas)}
     for mid, m in antigos.items():
         if mid not in atuais:
             atuais[mid] = {**m, "fora_da_conta": True}
@@ -123,8 +129,8 @@ def _capas_dos_mangas(conta: ContaMangaDex, ids: list[str]) -> None:
     for lote in _em_lotes(faltam):
         dados = conta.get("/manga", {"ids[]": lote, "limit": LOTE, "includes[]": ["cover_art"],
                                      "contentRating[]": CLASSIFICACOES})
-        for manga in dados.get("data", []):
-            guardar_capa(conta.sessao, manga["id"], montar_info(manga)["capa_mangadex"])
+        guardar_capas(conta.sessao, [(manga["id"], montar_info(manga)["capa_mangadex"])
+                                     for manga in dados.get("data", [])])
 
 
 def sincronizar_historico(conta: ContaMangaDex) -> list[dict]:

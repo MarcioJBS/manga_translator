@@ -68,6 +68,8 @@ CONTA = ContaMangaDex()
 FILA_IMAGENS = tarefas.Fila("imagens", trabalhadores=2)
 FILA_MANGADEX = tarefas.Fila("mangadex")   # um só: os dois trabalhos gravam em dados_usuario/
 SEGUIDOS_VALIDADE_S = 600
+FILA_INDICE = tarefas.Fila("indice")
+INDICE: dict[Path, dict] = {}              # pasta do mangá -> capa e capítulos, para não reler o disco
 PAGINAS_ADIANTE = 4                        # convertidas antes de você chegar nelas
 TEXTOS = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 COMPRIMIR_A_PARTIR = 256                   # menor que isso o Gzip não compensa
@@ -197,15 +199,48 @@ def _pastas_de_mangas() -> list[Path]:
     return sorted(mangas, key=lambda m: m.name.lower())
 
 
+def indexar(manga: Path) -> dict:
+    resumo = resumo_manga(manga)
+    INDICE[manga] = {"capa": resumo["capa"], "capitulos": resumo["capitulos"]}
+    return resumo
+
+
+def resumo_indexado(manga: Path) -> dict:
+    """O resumo com os capítulos tirados do índice; título, tags e afins são sempre os atuais."""
+    guardado = INDICE.get(manga)
+    return indexar(manga) if guardado is None else {**dados_do_manga(manga), **guardado}
+
+
+def reindexar() -> None:
+    pastas = _pastas_de_mangas()
+    for sumiu in set(INDICE) - set(pastas):
+        INDICE.pop(sumiu, None)
+    for manga in pastas:
+        try:
+            indexar(manga)
+        except OSError as e:   # um mangá travado ou apagado no meio não segura os outros
+            log.warning("Não atualizei o índice de %s: %s", manga.name, e)
+            INDICE.pop(manga, None)
+
+
+def atualizar_indice() -> None:
+    """Em segundo plano: quem pediu a lista já recebeu a resposta do índice."""
+    FILA_INDICE.enfileirar("biblioteca", reindexar)
+
+
 def listar_mangas() -> list[dict]:
-    return [resumo_manga(m) for m in _pastas_de_mangas()]
+    mangas = [resumo_indexado(m) for m in _pastas_de_mangas()]
+    atualizar_indice()
+    return mangas
 
 
 def pagina_de_mangas(consulta: dict) -> dict:
-    """Só abre os capítulos de quem aparece na página (ou de todos, no filtro por tradução)."""
+    """Os capítulos vêm do índice, e só de quem aparece na página (ou de todos, no filtro por tradução)."""
     pastas = {m.name: m for m in _pastas_de_mangas()}
-    return paginacao.pagina_mangas([dados_do_manga(m) for m in pastas.values()], consulta,
-                                   detalhar=lambda ficha: resumo_manga(pastas[ficha["id"]]))
+    pagina = paginacao.pagina_mangas([dados_do_manga(m) for m in pastas.values()], consulta,
+                                     detalhar=lambda ficha: resumo_indexado(pastas[ficha["id"]]))
+    atualizar_indice()
+    return pagina
 
 
 def caminho_seguro(relativo: str) -> Path | None:
@@ -495,6 +530,7 @@ def main() -> None:
     log.info("Tobi Manga's aberto em %s  (feche esta janela para sair)", url)
     if abrir:
         threading.Timer(0.5, abrir_janela, args=(url,)).start()
+    atualizar_indice()                   # o Início já abre com os capítulos prontos
     novidades.iniciar_agendador(CONTA)   # ao abrir e depois a cada 6 h
     try:
         servidor.serve_forever()
