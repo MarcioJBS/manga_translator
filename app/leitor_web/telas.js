@@ -394,6 +394,8 @@ export function ligarManga(raiz, id, redesenhar) {
   });
   clicar("#marcar-tudo", async (e) => {
     const marcar = Boolean(e.currentTarget.dataset.lidoTudo);
+    // não há como desfazer: quem tinha lido só uma parte perderia a marcação
+    if (!confirm(marcar ? "Marcar todos os capítulos como lidos?" : "Desmarcar todos os capítulos?")) return;
     const m = await api.manga(id);
     lidos.definir(id, m.capitulos.map((c) => c.nome), marcar);
     redesenhar();

@@ -87,6 +87,17 @@ function htmlMenu(mangaId) {
     </form>`;
 }
 
+// A tela redesenhada troca os botões: o menu passa para o novo, ou fecha se o mangá saiu da tela.
+async function religar(menu, mangaId, aoMudar) {
+  await aoMudar();
+  if (aberto?.menu !== menu || aberto.botao.isConnected) return;
+  const novo = document.querySelector(aberto.botao.id ? `#${CSS.escape(aberto.botao.id)}`
+    : `[data-menu="${CSS.escape(mangaId)}"]`);
+  if (!novo) return fecharMenuLista();
+  aberto.botao = novo;
+  novo.setAttribute("aria-expanded", "true");
+}
+
 export function abrirMenuLista(botao, mangaId, aoMudar) {
   const eraDeste = aberto?.botao === botao;
   fecharMenuLista();
@@ -106,7 +117,7 @@ export function abrirMenuLista(botao, mangaId, aoMudar) {
     listas.alternar(item.dataset.lista, mangaId);
     desenhar();
     menu.querySelector(`[data-lista="${CSS.escape(item.dataset.lista)}"]`)?.focus();
-    aoMudar();
+    religar(menu, mangaId, aoMudar);
   });
   menu.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -114,7 +125,7 @@ export function abrirMenuLista(botao, mangaId, aoMudar) {
     if (!id) return;
     if (!listas.tem(id, mangaId)) listas.alternar(id, mangaId);
     desenhar();
-    aoMudar();
+    religar(menu, mangaId, aoMudar);
   });
   document.body.append(menu);
   const caixa = botao.getBoundingClientRect();
@@ -124,12 +135,13 @@ export function abrirMenuLista(botao, mangaId, aoMudar) {
   botao.setAttribute("aria-expanded", "true");
   const { signal } = desligar;
   document.addEventListener("click", (e) => {
-    if (!menu.contains(e.target) && !botao.contains(e.target)) fecharMenuLista();
+    if (!menu.contains(e.target) && !aberto.botao.contains(e.target)) fecharMenuLista();
   }, { signal });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    const volta = aberto.botao;
     fecharMenuLista();
-    botao.focus();
+    volta.focus();
   }, { signal });
   window.addEventListener("hashchange", fecharMenuLista, { signal });
   menu.querySelector("button")?.focus();
