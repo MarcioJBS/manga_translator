@@ -11,7 +11,9 @@ class Config:
     output_dir: Path = BASE_DIR.parent / "capitulos_baixados"   # pasta compartilhada com o app
     keys_file: Path = BASE_DIR / "gemini_keys.txt"
     translated_subdir: str = "traduzidas_ptbr"
-    # Reserva quando a cota do Gemini acaba: só liga se os dois arquivos existirem.
+    # Reserva do Groq quando a cota do Gemini acaba. Desligada: a página só é feita pelo
+    # melhor modelo, e sem cota o programa espera. Se ligar, precisa dos dois arquivos.
+    usar_groq: bool = False
     groq_keys_file: Path = BASE_DIR / "groq_keys.txt"
     detector_file: Path = BASE_DIR / "modelos" / "detector.onnx"
 

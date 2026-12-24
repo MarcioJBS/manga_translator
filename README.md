@@ -52,7 +52,8 @@ copie `app/mangadex_conta.exemplo.txt` para `app/mangadex_conta.txt` e preencha.
 
 ### Reserva do Groq (opcional)
 
-Quando a cota diária do Gemini acaba, a tradução pode continuar pelo Groq em vez de esperar.
+Vem **desligada**: sem cota no Gemini, o programa espera ela voltar. Se você preferir que a
+tradução continue pelo Groq, mude `usar_groq` para `True` em `tradutor/config.py`.
 Um detector local acha os textos, o `qwen3.8-27b` lê e o `gpt-oss-120b` revisa o português.
 A qualidade é um pouco inferior à do Gemini e o limite gratuito é pequeno; as páginas feitas
 assim ficam marcadas com `"motor": "groq"` em `traduzidas_ptbr/etapas/`. Para ligar:

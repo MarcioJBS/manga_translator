@@ -317,7 +317,8 @@ class MangaTranslator:
         self._clients = {k: genai.Client(api_key=k, http_options=limite) for k in keys}
         self.lama = get_lama()
         self._lama_lock = threading.Lock()
-        self.reserva = ReservaGroq.de_arquivos(CONFIG.groq_keys_file, CONFIG.detector_file)
+        if CONFIG.usar_groq:
+            self.reserva = ReservaGroq.de_arquivos(CONFIG.groq_keys_file, CONFIG.detector_file)
         if self.reserva:
             log.info("Reserva do Groq ligada: assume quando a cota do Gemini acabar.")
 
