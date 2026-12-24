@@ -43,6 +43,12 @@ def _traducao_serve(manga: dict, filtro: str) -> bool:
     return filtro != "alguma" or bool(feitas)
 
 
+def _do_autor(manga: dict, autor: str) -> bool:
+    """O campo pode trazer vários nomes separados por vírgula: basta um ser o pedido."""
+    nomes = (nome.strip().casefold() for nome in str(manga.get("autor", "")).split(","))
+    return not autor or autor.strip().casefold() in nomes
+
+
 def pagina_mangas(mangas: list[dict], consulta: dict,
                   detalhar: Callable[[dict], dict] = lambda manga: manga) -> dict:
     """Busca, ids (biblioteca, histórico) e os filtros da busca avançada, já paginados.
@@ -52,9 +58,9 @@ def pagina_mangas(mangas: list[dict], consulta: dict,
     termo, ids = _um(consulta, "busca").lower(), set(consulta.get("id", []))
     encontrados = [m for m in mangas if _tem_o_termo(m, termo) and (not ids or m["id"] in ids)]
     tags, status = set(consulta.get("tag", [])), _um(consulta, "status_obra")
-    traducao = _um(consulta, "traducao")
+    traducao, autor = _um(consulta, "traducao"), _um(consulta, "autor")
     filtrados = [m for m in encontrados
-                 if tags <= set(m["tags"]) and (not status or m["status"] == status)]
+                 if tags <= set(m["tags"]) and (not status or m["status"] == status) and _do_autor(m, autor)]
     if traducao:   # só este filtro precisa abrir os capítulos de todos os candidatos
         filtrados = [d for d in map(detalhar, filtrados) if _traducao_serve(d, traducao)]
         detalhar = lambda manga: manga

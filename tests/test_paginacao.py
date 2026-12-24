@@ -47,6 +47,15 @@ class TesteMangas(unittest.TestCase):
 
 
 class TesteOrdem(unittest.TestCase):
+    def test_filtra_por_um_dos_autores_sem_confundir_nome_parecido(self):
+        lista = [{**manga(nome), "autor": autor} for nome, autor in
+                 (("A", "Ken Akamatsu"), ("B", "Wanda Kuro, Hidaka Yuu "), ("C", "Hidaka"))]
+
+        def ids(autor):
+            return [m["id"] for m in paginacao.pagina_mangas(lista, {"autor": [autor]})["itens"]]
+
+        self.assertEqual((ids("hidaka yuu"), ids("Hidaka")), (["B"], ["C"]))
+
     def test_tags_com_acento_ficam_no_lugar_certo(self):
         r = paginacao.pagina_mangas([manga("a", ["Zumbi", "Épico", "drama"])], {})
         self.assertEqual(r["tags"], ["drama", "Épico", "Zumbi"])

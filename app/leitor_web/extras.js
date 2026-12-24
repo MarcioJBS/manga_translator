@@ -2,20 +2,34 @@
 import { api, esc, historico, lidos, urlCapa } from "./dados.js";
 
 // ---------- busca avançada ----------
-const filtros = { tags: new Set(), status: "", traducao: "" };
+const filtros = { tags: new Set(), status: "", traducao: "", autor: "" };
+const semFiltros = () => ({ tags: new Set(), status: "", traducao: "", autor: "" });
 
 const TRADUCAO = [["", "Qualquer"], ["completa", "Tradução completa"], ["alguma", "Com capítulos traduzidos"]];
 
 export function parametrosFiltros() {   // o servidor filtra; aqui só se diz o que foi escolhido
-  return { tag: [...filtros.tags].sort(), status_obra: filtros.status, traducao: filtros.traducao };
+  return { tag: [...filtros.tags].sort(), status_obra: filtros.status, traducao: filtros.traducao,
+           autor: filtros.autor };
+}
+
+export const temFiltro = () => Boolean(filtros.tags.size || filtros.status || filtros.traducao || filtros.autor);
+
+// Clique num gênero, autor ou status da página do mangá: a busca começa só com ele.
+export function filtrarPor(tipo, valor) {
+  Object.assign(filtros, semFiltros());
+  if (tipo === "tag") filtros.tags.add(valor);
+  if (tipo === "status") filtros.status = valor;
+  if (tipo === "autor") filtros.autor = valor;
 }
 
 export function htmlFiltros({ tags, status }) {
   const chip = (tipo, valor, rotulo, ligado) =>
     `<button class="chip ${ligado ? "ligado" : ""}" data-filtro="${tipo}" data-valor="${esc(valor)}">${esc(rotulo)}</button>`;
-  const ativos = filtros.tags.size + (filtros.status ? 1 : 0) + (filtros.traducao ? 1 : 0);
+  const ativos = filtros.tags.size + [filtros.status, filtros.traducao, filtros.autor].filter(Boolean).length;
   return `<details class="filtros" ${ativos ? "open" : ""}>
     <summary>Busca avançada${ativos ? ` <span class="num">· ${ativos} filtro(s)</span>` : ""}</summary>
+    ${filtros.autor ? `<div class="grupo-filtro"><span>Autor</span><div class="chips">
+      ${chip("autor", "", `${filtros.autor} ✕`, true)}</div></div>` : ""}
     ${tags.length ? `<div class="grupo-filtro"><span>Tags</span><div class="chips">
       ${tags.map((t) => chip("tag", t, t, filtros.tags.has(t))).join("")}</div></div>` : ""}
     ${status.length ? `<div class="grupo-filtro"><span>Status da obra</span><div class="chips">
@@ -32,7 +46,8 @@ export function ligarFiltros(raiz, redesenhar) {
     if (filtro === "tag") filtros.tags.has(valor) ? filtros.tags.delete(valor) : filtros.tags.add(valor);
     if (filtro === "status") filtros.status = valor;
     if (filtro === "traducao") filtros.traducao = valor;
-    if (filtro === "limpar") Object.assign(filtros, { tags: new Set(), status: "", traducao: "" });
+    if (filtro === "autor") filtros.autor = valor;
+    if (filtro === "limpar") Object.assign(filtros, semFiltros());
     redesenhar();
   }));
 }

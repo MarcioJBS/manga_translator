@@ -1,7 +1,7 @@
 // Telas fora do leitor: Biblioteca, Histórico e a página de cada mangá.
 import { api, esc, haQuanto, historico, lidos, urlCapa } from "./dados.js";
 import { esqueletoGrade, esqueletoLinhas } from "./esqueleto.js";
-import { htmlFiltros, htmlRecomendacoes, parametrosFiltros } from "./extras.js";
+import { filtrarPor, htmlFiltros, htmlRecomendacoes, parametrosFiltros, temFiltro } from "./extras.js";
 import { htmlPaginas, ligarPaginas, paginaAtual, POR_PAGINA } from "./paginas.js";
 import { abrirMenuLista, listas } from "./listas.js";
 
@@ -95,7 +95,8 @@ async function abaTodos(busca) {
       ? `<p class="vazio">Nada encontrado para “${esc(busca)}”.</p>`
       : `<p class="vazio">Nenhum mangá em capitulos_baixados ainda. Baixe um pelo Início.</p>` };
   }
-  const continuar = dados.pagina === 1 ? recentes.slice(0, 4) : [];
+  // com filtro a tela é um resultado de busca: o "Continuar lendo" (que não é filtrado) sai
+  const continuar = dados.pagina === 1 && !temFiltro() ? recentes.slice(0, 4) : [];
   return {
     antes: continuar.length ? `<h2 class="secao">Continuar lendo</h2>
       <div class="linhas">${continuar.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>` : "",
@@ -315,11 +316,20 @@ async function completarParecidos(raiz, id) {
 let maisNovosPrimeiro = true;                  // ordem da lista de capítulos
 let abaDaObra = { id: "", aba: "capitulos" };  // redesenhar a página não volta para "Capítulos"
 
+const autoresDe = (m) => String(m.autor || "").split(",").map((a) => a.trim()).filter(Boolean);
+
+// Um gênero, autor ou status que leva à Biblioteca filtrada por ele.
+function botaoFiltro(tipo, valor, classe = "tag", rotulo = valor) {
+  return `<button type="button" class="${classe}" data-filtrar="${tipo}" data-valor="${esc(valor)}"
+    title="Ver os mangás da Biblioteca: ${esc(valor)}">${esc(rotulo)}</button>`;
+}
+
 function fichaDaObra(m) {
-  const bloco = (titulo, valores) => (valores.length ? `<h3>${titulo}</h3><div class="tags">
-    ${valores.map((v) => `<span class="tag">${esc(v)}</span>`).join("")}</div>` : "");
-  return bloco("Autor", [m.autor].filter(Boolean)) + bloco("Gêneros", m.tags)
-    + bloco("Status", [m.status].filter(Boolean)) + bloco("Ano", [m.ano].filter(Boolean));
+  const bloco = (titulo, itens) => (itens.length ? `<h3>${titulo}</h3><div class="tags">${itens.join("")}</div>` : "");
+  return bloco("Autor", autoresDe(m).map((a) => botaoFiltro("autor", a)))
+    + bloco("Gêneros", m.tags.map((t) => botaoFiltro("tag", t)))
+    + bloco("Status", m.status ? [botaoFiltro("status", m.status)] : [])
+    + bloco("Ano", [m.ano].filter(Boolean).map((a) => `<span class="tag">${esc(a)}</span>`));
 }
 
 export async function telaManga(id) {
@@ -346,7 +356,7 @@ export async function telaManga(id) {
         <div class="obra-dados">
           <h1 id="titulo-obra">${esc(m.titulo)}</h1>
           ${m.titulo_original ? `<div class="original">${esc(m.titulo_original)}</div>` : ""}
-          ${m.autor ? `<div class="autor">${esc(m.autor)}</div>` : ""}
+          ${m.autor ? `<div class="autor">${autoresDe(m).map((a) => botaoFiltro("autor", a, "link-autor")).join(", ")}</div>` : ""}
           <div class="acoes">
             ${botaoLer}
             <button class="botao contorno quadrado ${favorito ? "ligado" : ""}" id="favoritar"
@@ -357,8 +367,9 @@ export async function telaManga(id) {
             ${faltam.length ? `<button class="botao contorno" id="abrir-traduzir">Traduzir</button>` : ""}
           </div>
           <div class="tags">
-            ${m.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}
-            ${m.status || m.ano ? `<span class="tag status">● ${esc([m.ano, m.status].filter(Boolean).join(" · "))}</span>` : ""}
+            ${m.tags.map((t) => botaoFiltro("tag", t)).join("")}
+            ${m.status ? botaoFiltro("status", m.status, "tag status", `● ${[m.ano, m.status].filter(Boolean).join(" · ")}`)
+              : m.ano ? `<span class="tag status">● ${esc(m.ano)}</span>` : ""}
           </div>
         </div>
       </div>
@@ -411,6 +422,12 @@ export function ligarManga(raiz, id, redesenhar) {
     lidos.definir(id, m.capitulos.map((c) => c.nome), marcar);
     redesenhar();
   });
+  raiz.querySelectorAll("[data-filtrar]").forEach((b) => b.addEventListener("click", () => {
+    filtrarPor(b.dataset.filtrar, b.dataset.valor);
+    listaNaTela = "todos";
+    document.getElementById("busca").value = "";   // um texto esquecido esconderia resultados
+    location.hash = "#/biblioteca";
+  }));
   raiz.querySelectorAll("[data-aba]").forEach((b) => b.addEventListener("click", () => {
     abaDaObra = { id, aba: b.dataset.aba };
     redesenhar();
