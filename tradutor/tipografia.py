@@ -9,6 +9,8 @@ Encaixe:
   mediana da página;
 - fora de balão, o texto ocupa o lugar do texto original, com uma folga em volta
   (português costuma ser mais comprido que inglês);
+- quando a forma achada não serve (tira fina, mancha, recorte irregular) e a letra ficaria
+  minúscula, o texto vai para onde estava o texto original, com contorno;
 - cor: preto no claro, branco com contorno preto no escuro, preto com contorno branco
   em cima de arte.
 
@@ -42,6 +44,11 @@ MAIOR_QUE_ORIGINAL = 1.4   # dentro do balão, a letra pode crescer até 40% sob
 MAIOR_FORA = 1.3            # texto solto: até 30% sobre a original
 FOLGA_FORA_X = 0.25     # fora de balão: a área cresce 25% da largura do texto original para cada lado...
 FOLGA_FORA_Y = 0.6      # ...e 0,6 linha para cima e para baixo
+SOBRA_FINA = 9          # pedaços da máscara mais finos que isto (px) não recebem texto
+PEQUENO_DEMAIS = 0.65   # abaixo dessa fração da letra típica da página, vale o lugar do texto original
+RESERVA_LARGURA = 1.2   # o lugar do texto original ganha 20% de largura...
+RESERVA_ALTURA = 1.4    # ...e 40% de altura
+RESERVA_ESCALAS = (1.0, 1.5, 2.2)   # se nem assim couber, o retângulo cresce
 _CJK_RE = re.compile(r"[぀-ヿ㐀-鿿＀-￯]")
 _TAMANHOS = sorted(set(CONFIG.font_sizes), reverse=True)
 
@@ -90,6 +97,7 @@ class Alvo:
     balao: bool
     fundo: str              # "claro", "escuro" ou "arte"
     tamanho_original: int = 0  # tamanho de fonte equivalente à letra original (0 = sem)
+    reservas: tuple[Alvo, ...] = ()  # lugar do texto original, do menor ao maior
 
 
 def _mascara_balao(gray: np.ndarray, area: tuple[int, int, int, int]) -> np.ndarray:
@@ -191,6 +199,49 @@ def _tipo_de_fundo(gray: np.ndarray, caixa: tuple[int, int, int, int], arte: boo
     return "escuro" if float(np.median(gray[y1:y2, x1:x2])) < LIMIAR_ESCURO else "claro"
 
 
+def _sem_sobras(mascara: np.ndarray) -> np.ndarray:
+    """Só o maior pedaço cheio da máscara: tiras e farrapos descentralizam o texto."""
+    aberta = cv2.morphologyEx(mascara.astype(np.uint8), cv2.MORPH_OPEN,
+                              np.ones((SOBRA_FINA, SOBRA_FINA), np.uint8),
+                              borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(aberta, connectivity=4)
+    if n <= 1:
+        return mascara
+    return lab == 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+
+
+def _bloquear(mascara: np.ndarray, x: int, y: int, outros: list[list[int]] | None) -> None:
+    """Não escreve em cima do lugar do texto de outro bloco."""
+    altura, largura = mascara.shape
+    for ox1, oy1, ox2, oy2 in outros or []:
+        ax1, ay1 = max(0, ox1 - 3 - x), max(0, oy1 - 3 - y)
+        ax2, ay2 = min(largura, ox2 + 3 - x), min(altura, oy2 + 3 - y)
+        if ax2 > ax1 and ay2 > ay1:
+            mascara[ay1:ay2, ax1:ax2] = False
+
+
+def _reserva(gray: np.ndarray, bloco: dict, traducao: str,
+             outros: list[list[int]] | None, escala: float = 1.0) -> Alvo | None:
+    """Retângulo no lugar do texto original, largo o bastante para a maior palavra."""
+    texto = bloco.get("texto") or bloco.get("caixa")
+    tam = _tamanho_da_letra(int(bloco.get("altura_letra") or 0))
+    if not texto or len(texto) != 4 or not tam or not traducao:
+        return None
+    h, w = gray.shape
+    x1, y1, x2, y2 = (int(v) for v in texto)
+    tam = max(CONFIG.min_font_size, min(tam, _TAMANHOS[0]))
+    palavra = max(_largura(load_font(tam), p) for p in traducao.split())
+    largura = min(w, int(max(x2 - x1, palavra) * RESERVA_LARGURA * escala))
+    altura = min(h, int((y2 - y1) * RESERVA_ALTURA * escala))
+    rx = min(max(0, (x1 + x2 - largura) // 2), w - largura)
+    ry = min(max(0, (y1 + y2 - altura) // 2), h - altura)
+    mascara = np.ones((altura, largura), bool)
+    _bloquear(mascara, rx, ry, outros)
+    fundo = _tipo_de_fundo(gray, (rx, ry, rx + largura, ry + altura), False)
+    # contorno branco sempre que não for escuro: some no balão branco e salva sobre desenho
+    return Alvo(rx, ry, mascara, tam, False, "escuro" if fundo == "escuro" else "arte", tam)
+
+
 def _alvo(gray: np.ndarray, bloco: dict, outros: list[list[int]] | None = None) -> Alvo | None:
     h, w = gray.shape
     area, texto = bloco.get("area"), bloco.get("texto") or bloco.get("caixa")
@@ -202,7 +253,7 @@ def _alvo(gray: np.ndarray, bloco: dict, outros: list[list[int]] | None = None) 
         if x2 - x1 < 4 or y2 - y1 < 4:
             return None
         teto = int(tam_original * MAIOR_QUE_ORIGINAL) if tam_original else _TAMANHOS[0]
-        return Alvo(x1, y1, _mascara_balao(gray, (x1, y1, x2, y2)),
+        return Alvo(x1, y1, _sem_sobras(_mascara_balao(gray, (x1, y1, x2, y2))),
                     max(CONFIG.min_font_size, teto), True,
                     _tipo_de_fundo(gray, (x1, y1, x2, y2), False), tam_original)
 
@@ -220,12 +271,8 @@ def _alvo(gray: np.ndarray, bloco: dict, outros: list[list[int]] | None = None) 
     # costuma ter fundo liso no lugar do texto: o texto novo fica nele e não passa por
     # cima do desenho. Sem fundo liso suficiente, _espaco_livre libera o retângulo todo.
     mascara = _espaco_livre(gray, (x1, y1, x2, y2), [int(v) for v in texto])
-    # Não escreve em cima do lugar do texto de outro bloco
-    for ox1, oy1, ox2, oy2 in outros or []:
-        ax1, ay1 = max(0, ox1 - 3 - x1), max(0, oy1 - 3 - y1)
-        ax2, ay2 = min(x2 - x1, ox2 + 3 - x1), min(y2 - y1, oy2 + 3 - y1)
-        if ax2 > ax1 and ay2 > ay1:
-            mascara[ay1:ay2, ax1:ax2] = False
+    mascara = _sem_sobras(mascara)
+    _bloquear(mascara, x1, y1, outros)
     return Alvo(x1, y1, mascara,
                 max(CONFIG.min_font_size, teto), False,
                 _tipo_de_fundo(gray, (x1, y1, x2, y2), arte), tam_original)
@@ -429,7 +476,8 @@ def _plano_de_emergencia(texto: str, alvo: Alvo) -> Plano:
 PISO_SEM_HIFEN = 0.8    # sem hífen, a letra pode descer até 80% da original; abaixo disso, hífen
 
 
-def _melhor_plano(texto: str, alvo: Alvo, teto: int | None = None) -> Plano:
+def _encaixar(texto: str, alvo: Alvo, teto: int | None = None) -> Plano | None:
+    """Maior letra que cabe na forma do alvo; None se nem a menor couber."""
     limite = min(alvo.tamanho_max, teto) if teto else alvo.tamanho_max
     # Scans quase nunca quebram palavra: primeiro diminui a letra até perto da original
     base = min(limite, alvo.tamanho_original) if alvo.tamanho_original else limite
@@ -442,7 +490,30 @@ def _melhor_plano(texto: str, alvo: Alvo, teto: int | None = None) -> Plano:
         plano = _tentar(texto, alvo.mascara, tamanho, hifen)
         if plano is not None:
             return plano
-    return _plano_de_emergencia(texto, alvo)
+    return None
+
+
+def _melhor_plano(texto: str, alvo: Alvo, tipico: int = 0,
+                  teto: int | None = None) -> tuple[Plano, Alvo]:
+    """Plano e o alvo usado: a forma do balão ou, se ela não serve, o lugar do texto original.
+
+    tipico: tamanho de letra da maioria dos balões da página. A letra original sozinha não
+    serve de medida: em texto curto ("UFA") ela às vezes vem bem maior do que é."""
+    plano = _encaixar(texto, alvo, teto)
+    referencia = min(t for t in (tipico, alvo.tamanho_original, alvo.tamanho_max) if t)
+    if plano is None or plano.tamanho < PEQUENO_DEMAIS * referencia:
+        for reserva in alvo.reservas:
+            outro = _encaixar(texto, reserva, referencia)
+            if outro and (plano is None or outro.tamanho > plano.tamanho):
+                return outro, reserva
+    return plano or _plano_de_emergencia(texto, alvo), alvo
+
+
+def _tamanho_tipico(pares: list[tuple[Alvo, str]]) -> int:
+    """Mediana do que cabe nos balões da página (0 se nenhum balão couber)."""
+    planos = [_encaixar(t, a) for a, t in pares if a.balao]
+    tamanhos = [p.tamanho for p in planos if p]
+    return int(round(float(np.median(tamanhos)))) if tamanhos else 0
 
 
 # ----------------------------------------------------------------------------- desenho
@@ -451,26 +522,24 @@ def renderizar(pil: Image.Image, blocos: list[dict], textos: list[str]) -> Image
     """Escreve cada texto no seu bloco (formato do JSON da etapa 1)."""
     gray = np.asarray(pil.convert("L"))
     lugares = [b.get("area") or b.get("texto") or b.get("caixa") for b in blocos]
-    alvos = [
-        _alvo(gray, b, [l for j, l in enumerate(lugares) if j != i and l and len(l) == 4])
-        for i, b in enumerate(blocos)
-    ]
-    pares = [(a, t) for a, t in zip(alvos, textos) if a]
+    pares = []
+    for i, (bloco, texto) in enumerate(zip(blocos, textos)):
+        outros = [l for j, l in enumerate(lugares) if j != i and l and len(l) == 4]
+        alvo = _alvo(gray, bloco, outros)
+        if alvo:
+            reservas = (_reserva(gray, bloco, texto, outros, e) for e in RESERVA_ESCALAS)
+            alvo.reservas = tuple(r for r in reservas if r)
+            pares.append((alvo, texto))
     if not pares:
         return pil
 
-    planos = [_melhor_plano(t, a) for a, t in pares]
+    tipico = _tamanho_tipico(pares)
     # Página consistente: balões não ficam muito maiores que a mediana
-    tamanhos_balao = [p.tamanho for p, (a, _) in zip(planos, pares) if a.balao]
-    if tamanhos_balao:
-        teto = int(round(float(np.median(tamanhos_balao)) * (1 + VARIACAO)))
-        planos = [
-            _melhor_plano(t, a, teto) if a.balao and p.tamanho > teto else p
-            for p, (a, t) in zip(planos, pares)
-        ]
+    teto = int(round(tipico * (1 + VARIACAO))) or None
+    planos = [_melhor_plano(t, a, tipico, teto if a.balao else None) for a, t in pares]
 
     draw = ImageDraw.Draw(pil)
-    for plano, (alvo, _) in zip(planos, pares):
+    for plano, alvo in planos:
         font = load_font(plano.tamanho)
         contorno = max(2, plano.tamanho // 9)
         if alvo.fundo == "escuro":

@@ -7,3 +7,4 @@ pillow==13.0.0
 requests==2.34.2
 urllib3==2.8.0
 beautifulsoup4==4.15.0
+onnxruntime==1.32.0

@@ -16,6 +16,7 @@ from PIL import Image
 from simple_lama_inpainting import SimpleLama
 
 from config import CONFIG
+from groq_reserva import ReservaEsgotada, ReservaGroq, ReservaIndisponivel
 from limpeza import Bloco, carregar_protegidas, limpar_pagina
 from tipografia import caminhos_etapas, renderizar_json
 
@@ -98,6 +99,7 @@ SOBRECARGA_TENTATIVAS = 12  # 503: tenta o mesmo modelo até 12 vezes (nunca cai
 SOBRECARGA_ESPERA = 5.0     # segundos de espera (x1, x2...) entre essas tentativas...
 SOBRECARGA_ESPERA_MAX = 60.0  # ...até no máximo 1 minuto cada
 RPM_LIMIT = 5  # plano gratuito, por chave e modelo
+TEMPO_LIMITE_MS = 180_000  # sem isto uma resposta que nunca chega trava a tradução
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]")
@@ -301,6 +303,8 @@ def _areas_unicas(blocos: list[Bloco]) -> list[Bloco]:
 
 class MangaTranslator:
 
+    reserva: ReservaGroq | None = None
+
     def __init__(self, api_keys: list[str], models: tuple[str, ...] = CONFIG.gemini_models):
         keys = [k.strip() for k in api_keys if k.strip()]
         if not keys:
@@ -309,9 +313,13 @@ class MangaTranslator:
         self.models = models
         self._inexistentes: set[str] = set()   # modelos que deram 404 (não voltam)
         self._model_lock = threading.Lock()
-        self._clients = {k: genai.Client(api_key=k) for k in keys}
+        limite = types.HttpOptions(timeout=TEMPO_LIMITE_MS)
+        self._clients = {k: genai.Client(api_key=k, http_options=limite) for k in keys}
         self.lama = get_lama()
         self._lama_lock = threading.Lock()
+        self.reserva = ReservaGroq.de_arquivos(CONFIG.groq_keys_file, CONFIG.detector_file)
+        if self.reserva:
+            log.info("Reserva do Groq ligada: assume quando a cota do Gemini acabar.")
 
     def _modelos_validos(self) -> list[str]:
         with self._model_lock:
@@ -394,6 +402,8 @@ class MangaTranslator:
                         log.warning("Modelo %s sobrecarregado. Tentando de novo em %.0fs (%d/%d).",
                                     model, espera, sobrecargas, SOBRECARGA_TENTATIVAS)
                         time.sleep(espera)
+                elif "Timeout" in type(e).__name__:   # httpx.ReadTimeout e afins
+                    log.warning("%s não respondeu a tempo. Tentando de novo.", model)
                 else:
                     raise
                 last_error = e
@@ -404,8 +414,23 @@ class MangaTranslator:
         )
 
     def detectar(self, image_path: Path | str) -> list[dict]:
-        """Leitura e tradução. Refaz uma vez se sobrar inglês ou japonês."""
+        """Leitura e tradução pelo Gemini; sem cota nele, pela reserva do Groq."""
         glossario = _glossario(image_path)
+        try:
+            return self._detectar_gemini(image_path, glossario)
+        except CotaDiariaEsgotada as gemini:
+            if self.reserva is None:
+                raise
+            try:
+                return self.reserva.ler(image_path, extra=glossario)
+            except ReservaEsgotada as groq:
+                raise CotaDiariaEsgotada(min(gemini.espera, groq.espera)) from groq
+            except ReservaIndisponivel as groq:
+                log.error("%s", groq)
+                raise gemini from groq
+
+    def _detectar_gemini(self, image_path: Path | str, glossario: str) -> list[dict]:
+        """Refaz uma vez se sobrar inglês ou japonês."""
         blocks = self._chamar(image_path, extra=glossario)
         problems = _count_problems(blocks)
         if problems:
@@ -478,6 +503,7 @@ class MangaTranslator:
                 "area": list(i.area) if i.area else None,
                 "altura_letra": i.altura_letra,
                 "fundo_arte": i.fundo_arte,
+                **({"motor": b["motor"]} if "motor" in b else {}),
             }
             for b, box, i in pares
         ]}

@@ -11,6 +11,9 @@ class Config:
     output_dir: Path = BASE_DIR.parent / "capitulos_baixados"   # pasta compartilhada com o app
     keys_file: Path = BASE_DIR / "gemini_keys.txt"
     translated_subdir: str = "traduzidas_ptbr"
+    # Reserva quando a cota do Gemini acaba: só liga se os dois arquivos existirem.
+    groq_keys_file: Path = BASE_DIR / "groq_keys.txt"
+    detector_file: Path = BASE_DIR / "modelos" / "detector.onnx"
 
     # Confirme os nomes na documentação oficial da Google antes de usar.
     # Só o flash: os lite traduzem pior, e qualidade vem antes de velocidade.

@@ -1,5 +1,6 @@
 # Chaves da API: nunca sobem
 gemini_keys.txt
+groq_keys.txt
 mangadex_conta.txt
 dados_usuario/
 *.key
@@ -7,6 +8,9 @@ dados_usuario/
 
 # Ambiente e cache do Python
 venv/
+
+# Modelo do detector de balões (baixado, 168 MB)
+tradutor/modelos/
 __pycache__/
 *.pyc
 

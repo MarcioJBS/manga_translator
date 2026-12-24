@@ -1,6 +1,6 @@
 """Traduz as páginas de uma pasta de mangá. Não baixa nada: só lê originais/ e grava traduzidas_ptbr/.
 
-Uso: python tradutor/traduzir_pasta.py "capitulos_baixados/<Mangá>" [--cap "Cap 2"]
+Uso: python tradutor/traduzir_pasta.py "capitulos_baixados/<Mangá>" [--cap "Cap 2" --cap "Cap 3"]
      python tradutor/traduzir_pasta.py "capitulos_baixados/<Mangá>/Cap 2"
 
 Aceita a pasta do mangá (traduz todos os capítulos) ou a de um capítulo só. Página já
@@ -52,12 +52,12 @@ def _ordem_natural(pasta: Path) -> list[float]:
     return [float(n) for n in re.findall(r"\d+(?:\.\d+)?", pasta.name)]
 
 
-def achar_capitulos(alvo: Path, so_este: str | None = None) -> list[Path]:
+def achar_capitulos(alvo: Path, so_estes: list[str] | None = None) -> list[Path]:
     """Pastas de capítulo (as que têm originais/) dentro do alvo, em ordem numérica."""
     if (alvo / ORIGINAIS).is_dir():
         return [alvo]
     capitulos = sorted((p for p in alvo.iterdir() if (p / ORIGINAIS).is_dir()), key=_ordem_natural)
-    return [p for p in capitulos if p.name == so_este] if so_este else capitulos
+    return [p for p in capitulos if p.name in so_estes] if so_estes else capitulos
 
 
 def traduzir(tr: MangaTranslator, paginas: list[Path], destino: Path) -> list[Path]:
@@ -101,14 +101,14 @@ def traduzir_capitulo(tr: MangaTranslator, pasta: Path) -> None:
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = sys.argv[1:]
-    so_este = None
-    if "--cap" in args:
+    so_estes: list[str] = []
+    while "--cap" in args:
         i = args.index("--cap")
-        so_este = args[i + 1]
+        so_estes.append(args[i + 1])
         args = args[:i] + args[i + 2:]
     if len(args) != 1 or not Path(args[0]).is_dir():
         sys.exit(__doc__)
-    capitulos = achar_capitulos(Path(args[0]), so_este)
+    capitulos = achar_capitulos(Path(args[0]), so_estes)
     if not capitulos:
         sys.exit("Nenhum capítulo com a pasta 'originais' encontrado.")
     if not CONFIG.keys_file.is_file():
