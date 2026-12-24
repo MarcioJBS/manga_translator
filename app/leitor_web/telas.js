@@ -1,5 +1,5 @@
-// Telas fora do leitor: Início, Biblioteca, Histórico e a página de cada mangá.
-import { api, biblioteca, esc, haQuanto, historico, lidos, urlCapa } from "./dados.js";
+// Telas fora do leitor: Biblioteca, Histórico e a página de cada mangá.
+import { api, esc, haQuanto, historico, lidos, urlCapa } from "./dados.js";
 import { esqueletoGrade, esqueletoLinhas } from "./esqueleto.js";
 import { htmlFiltros, htmlRecomendacoes, parametrosFiltros } from "./extras.js";
 import { htmlPaginas, ligarPaginas, paginaAtual, POR_PAGINA } from "./paginas.js";
@@ -36,9 +36,22 @@ function cartao(m) {
   </div>`;
 }
 
-export function ligarCartoes(raiz, aoMudar) {
+async function ocultar(botao, aoOcultar) {
+  const titulo = botao.closest(".cartao").querySelector(".titulo").textContent;
+  if (!confirm(`Ocultar “${titulo}”? Para mostrar de novo, clique 5 vezes em TOBI MANGA'S.`)) return;
+  try {
+    await api.ocultar(botao.dataset.menu, true);
+  } catch (erro) {
+    console.error(erro);
+    alert("Não deu para ocultar. O Tobi Manga's ainda está aberto?");
+    return;
+  }
+  await aoOcultar();
+}
+
+export function ligarCartoes(raiz, aoMudar, aoOcultar) {
   raiz.querySelectorAll("[data-menu]").forEach((b) =>
-    b.addEventListener("click", () => abrirMenuLista(b, b.dataset.menu, aoMudar)));
+    b.addEventListener("click", () => abrirMenuLista(b, b.dataset.menu, aoMudar, () => ocultar(b, aoOcultar))));
 }
 
 function linhaHistorico(m, h) {
@@ -67,55 +80,60 @@ async function comHistorico(busca) {
     .map((m) => ({ m, h: hist[m.id] })).sort((a, b) => b.h.quando - a.h.quando);
 }
 
-export async function telaInicio(busca) {
+let listaNaTela = "todos";   // qual aba da Biblioteca está aberta
+
+// A aba "Todos": o que está no computador, com o "Continuar lendo" e a busca avançada.
+async function abaTodos(busca) {
   const filtros = parametrosFiltros();
-  const pagina = paginaAtual("inicio", JSON.stringify([busca, filtros]));
+  const pagina = paginaAtual("biblioteca", JSON.stringify([busca, filtros]));
   const [dados, recentes] = await Promise.all([
     api.paginaMangas({ pagina, por_pagina: POR_PAGINA, busca, ...filtros }),
     comHistorico(busca),
   ]);
   if (!dados.encontrados) {
-    return busca
+    return { corpo: busca
       ? `<p class="vazio">Nada encontrado para “${esc(busca)}”.</p>`
-      : `<p class="vazio">Nenhum mangá em capitulos_baixados ainda.</p>`;
+      : `<p class="vazio">Nenhum mangá em capitulos_baixados ainda. Baixe um pelo Início.</p>` };
   }
   const continuar = dados.pagina === 1 ? recentes.slice(0, 4) : [];
-  return `
-    ${continuar.length ? `<h2 class="secao">Continuar lendo</h2>
-      <div class="linhas">${continuar.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>` : ""}
-    <h2 class="secao">Todos os mangás</h2>
-    ${htmlFiltros(dados)}
-    ${dados.itens.length ? `<div class="grade">${dados.itens.map(cartao).join("")}</div>`
-      : `<p class="vazio">Nenhum mangá com esses filtros.</p>`}
-    ${htmlPaginas("inicio", dados)}`;
+  return {
+    antes: continuar.length ? `<h2 class="secao">Continuar lendo</h2>
+      <div class="linhas">${continuar.map(({ m, h }) => linhaHistorico(m, h)).join("")}</div>` : "",
+    corpo: `${htmlFiltros(dados)}
+      ${dados.itens.length ? `<div class="grade">${dados.itens.map(cartao).join("")}</div>`
+        : `<p class="vazio">Nenhum mangá com esses filtros.</p>`}
+      ${htmlPaginas("biblioteca", dados)}`,
+  };
 }
 
-let listaNaTela = "biblioteca";   // qual aba da Biblioteca está aberta
-
-export async function telaBiblioteca(busca) {
-  const grupos = [{ id: "biblioteca", nome: "Biblioteca", mangas: biblioteca.ids() }, ...listas.todas()];
-  const atual = grupos.find((g) => g.id === listaNaTela) ?? grupos[0];
-  listaNaTela = atual.id;
-  const ids = atual.mangas;   // sem ids o servidor devolveria todos: nem pergunta
+async function abaLista(lista, busca) {
+  const ids = lista.mangas;   // sem ids o servidor devolveria todos: nem pergunta
   const dados = ids.length
-    ? await api.paginaMangas({ pagina: paginaAtual("biblioteca", JSON.stringify([busca, atual.id])),
+    ? await api.paginaMangas({ pagina: paginaAtual("biblioteca", JSON.stringify([busca, lista.id])),
       por_pagina: POR_PAGINA, busca, id: ids })
     : { itens: [], paginas: 1 };
-  const chips = grupos.map((g) => `<button class="chip ${g.id === atual.id ? "ligado" : ""}"
-    data-aba-lista="${esc(g.id)}">${esc(g.nome)}</button>`).join("");
-  const vazio = busca && ids.length ? `Nada encontrado para “${esc(busca)}”.`
-    : atual.id === "biblioteca"
-      ? "Sua biblioteca está vazia. Na página de um mangá, clique em “Adicionar à biblioteca”."
-      : "Nenhum mangá nesta lista. Use os três pontos embaixo da capa.";
-  return `<div class="titulo-tela"><h2 class="secao">${esc(atual.nome)}</h2>
-      ${atual.propria ? `<button class="botao contorno mini" id="excluir-lista">Excluir lista</button>` : ""}</div>
-    <div class="chips">${chips}</div>` + (dados.itens.length
-    ? `<div class="grade">${dados.itens.map(cartao).join("")}</div>${htmlPaginas("biblioteca", dados)}`
-    : `<p class="vazio">${vazio}</p>`);
+  if (dados.itens.length) {
+    return { corpo: `<div class="grade">${dados.itens.map(cartao).join("")}</div>${htmlPaginas("biblioteca", dados)}` };
+  }
+  return { corpo: `<p class="vazio">${busca && ids.length ? `Nada encontrado para “${esc(busca)}”.`
+    : "Nenhum mangá nesta lista. Use os três pontos embaixo da capa."}</p>` };
 }
 
-export function ligarBiblioteca(raiz, redesenhar) {
-  ligarCartoes(raiz, redesenhar);
+export async function telaBiblioteca(busca) {
+  const grupos = [{ id: "todos", nome: "Todos" }, ...listas.todas()];
+  const atual = grupos.find((g) => g.id === listaNaTela) ?? grupos[0];
+  listaNaTela = atual.id;
+  const { antes = "", corpo } = atual.id === "todos" ? await abaTodos(busca) : await abaLista(atual, busca);
+  const chips = grupos.map((g) => `<button class="chip ${g.id === atual.id ? "ligado" : ""}"
+    data-aba-lista="${esc(g.id)}">${esc(g.nome)}</button>`).join("");
+  return `${antes}
+    <div class="titulo-tela"><h2 class="secao">Biblioteca</h2>
+      ${atual.propria ? `<button class="botao contorno mini" id="excluir-lista">Excluir lista</button>` : ""}</div>
+    <div class="chips">${chips}</div>${corpo}`;
+}
+
+export function ligarBiblioteca(raiz, redesenhar, aoOcultar) {
+  ligarCartoes(raiz, redesenhar, aoOcultar);
   raiz.querySelectorAll("[data-aba-lista]").forEach((b) => b.addEventListener("click", () => {
     listaNaTela = b.dataset.abaLista;
     redesenhar();
@@ -309,7 +327,6 @@ export async function telaManga(id) {
   const h = historico.de(m.id);
   const lidosAqui = lidos.de(m.id);
   const primeiro = m.capitulos.find((c) => c.total);
-  const naBib = biblioteca.tem(m.id);
   const favorito = listas.tem("favoritos", m.id);
   const faltam = m.capitulos.filter(faltaTraduzir);
   const aba = abaDaObra.id === m.id && m.tags.length ? abaDaObra.aba : "capitulos";
@@ -317,8 +334,8 @@ export async function telaManga(id) {
   const tudoLido = m.capitulos.length > 0 && m.capitulos.every((c) => lidosAqui.has(c.nome));
   const ficha = fichaDaObra(m);
   const botaoLer = h
-    ? `<a class="botao contorno" href="${linkLer(m.id, h.cap, h.pagina)}">▷ Continuar · ${esc(h.cap)}</a>`
-    : primeiro ? `<a class="botao contorno" href="${linkLer(m.id, primeiro.nome)}">▷ Começar a ler</a>` : "";
+    ? `<a class="botao primario" href="${linkLer(m.id, h.cap, h.pagina)}">▷ Continuar · ${esc(h.cap)}</a>`
+    : primeiro ? `<a class="botao primario" href="${linkLer(m.id, primeiro.nome)}">▷ Começar a ler</a>` : "";
   const botaoAba = (nome, rotulo) => `<button role="tab" data-aba="${nome}" aria-selected="${aba === nome}"
     class="${aba === nome ? "ligado" : ""}">${rotulo}</button>`;
   return `
@@ -331,14 +348,12 @@ export async function telaManga(id) {
           ${m.titulo_original ? `<div class="original">${esc(m.titulo_original)}</div>` : ""}
           ${m.autor ? `<div class="autor">${esc(m.autor)}</div>` : ""}
           <div class="acoes">
-            <button class="botao primario" id="alternar-bib">
-              ${naBib ? "✔ Na biblioteca" : "+ Adicionar à biblioteca"}</button>
+            ${botaoLer}
             <button class="botao contorno quadrado ${favorito ? "ligado" : ""}" id="favoritar"
               aria-pressed="${favorito}" title="${favorito ? "Tirar dos favoritos" : "Favoritar"}"
               aria-label="Favoritar">${favorito ? "★" : "☆"}</button>
             <button class="botao contorno" id="abrir-listas" aria-haspopup="dialog" aria-expanded="false">
               ☰ Adicionar à lista</button>
-            ${botaoLer}
             ${faltam.length ? `<button class="botao contorno" id="abrir-traduzir">Traduzir</button>` : ""}
           </div>
           <div class="tags">
@@ -374,15 +389,11 @@ export async function telaManga(id) {
     ${janelaTraduzir(faltam)}`;
 }
 
-// Cliques da página do mangá (biblioteca, listas, ordem e lidos) sem recarregar dados.
+// Cliques da página do mangá (listas, ordem e lidos) sem recarregar dados.
 export function ligarManga(raiz, id, redesenhar) {
   ligarTraduzir(raiz, id);
   completarParecidos(raiz, id);
   const clicar = (seletor, acao) => raiz.querySelector(seletor)?.addEventListener("click", acao);
-  clicar("#alternar-bib", () => {
-    biblioteca.alternar(id);
-    redesenhar();
-  });
   clicar("#favoritar", () => {
     listas.alternar("favoritos", id);
     redesenhar();

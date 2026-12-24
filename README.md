@@ -70,9 +70,9 @@ As páginas enviadas ao Groq saem do seu computador, assim como as enviadas ao G
 Abra o **Tobi Manga's** (`ler.bat`; no futuro, o `.exe`). Tudo é feito dentro do app, em janela
 própria (Edge ou Chrome):
 
-- **Biblioteca, histórico e conquistas**, página de cada mangá e leitor em página única ou
+- **Biblioteca** (os mangás baixados, Favoritos, Ler depois e suas listas), histórico e conquistas, página de cada mangá e leitor em página única ou
   cascata (tecla T troca entre a tradução e o original).
-- **Hosts:** o catálogo do Tsundoku, AstraToons, VegiToons e Manga Livre, com busca por nome e
+- **Início:** o catálogo do Tsundoku, AstraToons, VegiToons e Manga Livre, com busca por nome e
   botão para baixar a obra sem precisar copiar o link.
 - **Guia Downloads:** o botão **+** recebe o link da obra (MangaDex, AstraToons, Tsundoku, VegiToons ou Manga Livre),
   baixa os capítulos com progresso e, no MangaDex, pode traduzir no fim. Dá para

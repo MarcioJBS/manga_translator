@@ -78,6 +78,7 @@ h2.secao::before { content: ""; width: 4px; height: 18px; background: var(--mage
 .item-menu:hover { background: var(--superficie); }
 .item-menu.ligado { color: var(--ciano); }
 .marca-item { width: 14px; flex: none; }
+.item-menu.ocultar { border-top: 1px solid var(--borda-2); border-radius: 0; margin-top: 6px; color: var(--magenta); }
 .nova-lista { display: flex; gap: 6px; border-top: 1px solid var(--borda-2); margin-top: 4px; padding-top: 8px; }
 .nova-lista .campo { margin: 0; padding: 5px 8px; min-width: 0; font: inherit; font-size: 13px; }
 .cartao .capa { aspect-ratio: 2 / 3; border-radius: var(--raio); overflow: hidden; background: var(--painel);

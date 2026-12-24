@@ -1,4 +1,4 @@
-// Tela "Hosts": escolhe um site, vê o que saiu por último ou busca pelo nome, e baixa a obra.
+// Início: escolhe um site, vê o que saiu por último ou busca pelo nome, e baixa a obra.
 import { api, esc } from "./dados.js";
 import { debounce } from "./debounce.js";
 import { esqueletoGrade } from "./esqueleto.js";
@@ -16,7 +16,7 @@ export async function telaHosts() {
   const chips = hosts.map((h) =>
     `<button class="chip ${h.codigo === hostAtual ? "ligado" : ""}" data-host="${esc(h.codigo)}">${esc(h.nome)}</button>`)
     .join("");
-  return `<div class="titulo-tela"><h2 class="secao">Hosts</h2></div>
+  return `<div class="titulo-tela"><h2 class="secao">Início</h2></div>
     <div class="chips">${chips}</div>
     <form class="busca-host" id="form-host" role="search">
       <input class="campo" id="busca-host" type="search" value="${esc(termo)}" autocomplete="off"

@@ -1,9 +1,8 @@
-// Acesso ao servidor local e ao que fica salvo no navegador (histórico, biblioteca, ajustes).
+// Acesso ao servidor local e ao que fica salvo no navegador (histórico, lidos, ajustes).
 
 const CHAVE = {
   historico: "leitor.historico",   // { [mangaId]: { cap, pagina, total, quando } }
   lidos: "leitor.lidos",           // { [mangaId]: [nomeDoCap, ...] }
-  biblioteca: "leitor.biblioteca", // [mangaId, ...]
   ajustes: "leitor.ajustes",
   avisadas: "leitor.novidades.avisadas", // ["<chave>#<capítulo>", ...] já avisados no Windows
 };
@@ -216,15 +215,6 @@ export const lidos = {
     const lista = atual[mangaId] || [];
     const nova = lista.includes(cap) ? lista.filter((c) => c !== cap) : [...lista, cap];
     gravar(CHAVE.lidos, { ...atual, [mangaId]: nova });
-  },
-};
-
-export const biblioteca = {
-  ids: () => ler(CHAVE.biblioteca, []),
-  tem: (id) => ler(CHAVE.biblioteca, []).includes(id),
-  alternar(id) {
-    const lista = ler(CHAVE.biblioteca, []);
-    gravar(CHAVE.biblioteca, lista.includes(id) ? lista.filter((x) => x !== id) : [...lista, id]);
   },
 };
 

@@ -1,10 +1,10 @@
-// Rotas pelo endereço (#/...): Início, Biblioteca, Histórico, mangá e leitor.
+// Rotas pelo endereço (#/...): Início (hosts), Biblioteca, Histórico, mangá e leitor.
 import { api, esc } from "./dados.js";
 import { abrirLeitor, fecharLeitor } from "./ler.js";
 import { debounce } from "./debounce.js";
 import { esqueletoTela } from "./esqueleto.js";
 import { ligarPaginas } from "./paginas.js";
-import { esquecerTelas, ligarBiblioteca, ligarCartoes, ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
+import { esquecerTelas, ligarBiblioteca, ligarManga, telaBiblioteca, telaHistorico, telaManga } from "./telas.js";
 import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
@@ -60,9 +60,9 @@ async function mostrar() {
       return;
     }
     fecharLeitor();
-    marcarMenu(nome);
+    marcarMenu(nome === "hosts" ? "inicio" : nome);
     const filtro = busca.value.trim();
-    busca.hidden = nome === "hosts";   // a tela Hosts tem a própria busca (consulta o site)
+    busca.hidden = nome === "inicio" || nome === "hosts";   // o Início tem a própria busca (consulta o site)
     if (rota !== rotaDesenhada) {
       relogioEsqueleto = setTimeout(() => mostrarEsqueleto(nome), ATRASO_ESQUELETO_MS);
     }
@@ -73,9 +73,17 @@ async function mostrar() {
       await desenhar();
     } else if (nome === "biblioteca") {
       const desenhar = async () => {
+        const aberto = conteudo.querySelector(".filtros")?.open;
         if (!pintar(await telaBiblioteca(filtro))) return;
-        ligarBiblioteca(conteudo, desenhar);
+        if (aberto) conteudo.querySelector(".filtros")?.setAttribute("open", "");
+        ligarFiltros(conteudo, desenhar);
+        ligarBiblioteca(conteudo, desenhar, aoOcultar);
         ligarPaginas(conteudo, mostrar);
+      };
+      const aoOcultar = async () => {
+        esquecerTelas();
+        limparSugestoes();
+        await desenhar();
       };
       await desenhar();
     } else if (nome === "mangadex") {
@@ -99,8 +107,6 @@ async function mostrar() {
       } else {
         if (pintar(await telaDownloads())) ligarDownloads(conteudo);
       }
-    } else if (nome === "hosts") {
-      if (pintar(await telaHosts())) ligarHosts(conteudo);
     } else if (nome === "novidades") {
       const desenhar = async () => {
         if (pintar(await telaNovidades())) ligarNovidades(conteudo, desenhar);
@@ -121,16 +127,8 @@ async function mostrar() {
     } else if (nome === "historico") {
       const { html, completar } = await telaHistorico(filtro);
       if (pintar(html)) completar(conteudo);
-    } else {
-      const desenhar = async () => {
-        const aberto = conteudo.querySelector(".filtros")?.open;
-        if (!pintar(await telaInicio(filtro))) return;
-        if (aberto) conteudo.querySelector(".filtros")?.setAttribute("open", "");
-        ligarFiltros(conteudo, desenhar);
-        ligarCartoes(conteudo, () => {});   // marcar numa lista não muda o Início
-        ligarPaginas(conteudo, mostrar);
-      };
-      await desenhar();
+    } else if (pintar(await telaHosts())) {   // o Início é o catálogo dos sites
+      ligarHosts(conteudo);
     }
     if (meu === vez) window.scrollTo(0, 0);
   } catch (erro) {
@@ -185,7 +183,7 @@ async function sugerir(termo) {
 const aoDigitar = debounce(() => {
   sugerir(busca.value.trim());
   const { nome } = rotaAtual();
-  if (nome === "manga" || nome === "ler") location.hash = "#/";
+  if (nome === "manga" || nome === "ler") location.hash = "#/biblioteca";
   else mostrar();
 }, ESPERA_BUSCA_MS);
 

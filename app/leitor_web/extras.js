@@ -1,5 +1,5 @@
-// Busca avançada (filtros do Início), recomendações por tags e conquistas de leitura.
-import { api, biblioteca, esc, historico, lidos, urlCapa } from "./dados.js";
+// Busca avançada (filtros da Biblioteca), recomendações por tags e conquistas de leitura.
+import { api, esc, historico, lidos, urlCapa } from "./dados.js";
 
 // ---------- busca avançada ----------
 const filtros = { tags: new Set(), status: "", traducao: "" };
@@ -89,7 +89,7 @@ async function estatisticas() {
   const tagsLidas = new Set(porManga.filter((x) => x.lidos.size).flatMap((x) => x.m.tags));
   const iniciados = Object.keys(historico.todos()).length;
   const mangasMd = new Set(md.map((h) => h.manga_id).filter(Boolean)).size;
-  return { capsApp, completos, tags: tagsLidas.size, iniciados, naBiblioteca: biblioteca.ids().length,
+  return { capsApp, completos, tags: tagsLidas.size, iniciados, naBiblioteca: mangas.length,
            capsMd: md.length, mangasMd, xp: capsApp * PONTOS_CAP_APP + md.length * PONTOS_CAP_MD };
 }
 

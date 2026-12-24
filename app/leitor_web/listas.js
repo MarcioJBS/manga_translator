@@ -74,7 +74,7 @@ export function fecharMenuLista() {
   aberto = null;
 }
 
-function htmlMenu(mangaId) {
+function htmlMenu(mangaId, comOcultar) {
   return `${listas.todas().map((l) => {
     const marcada = l.mangas.includes(mangaId);
     return `<button type="button" class="item-menu ${marcada ? "ligado" : ""}" data-lista="${esc(l.id)}"
@@ -84,7 +84,9 @@ function htmlMenu(mangaId) {
       <input class="campo" name="nome" maxlength="${NOME_MAXIMO}" placeholder="Nova lista…"
         aria-label="Nome da nova lista" autocomplete="off">
       <button class="botao contorno mini" type="submit">Criar</button>
-    </form>`;
+    </form>
+    ${comOcultar ? `<button type="button" class="item-menu ocultar" data-ocultar-manga>
+      <span class="marca-item">⊘</span>Ocultar</button>` : ""}`;
 }
 
 // A tela redesenhada troca os botões: o menu passa para o novo, ou fecha se o mangá saiu da tela.
@@ -98,7 +100,7 @@ async function religar(menu, mangaId, aoMudar) {
   novo.setAttribute("aria-expanded", "true");
 }
 
-export function abrirMenuLista(botao, mangaId, aoMudar) {
+export function abrirMenuLista(botao, mangaId, aoMudar, aoOcultar) {
   const eraDeste = aberto?.botao === botao;
   fecharMenuLista();
   if (eraDeste) return;   // segundo clique no mesmo botão fecha
@@ -108,9 +110,14 @@ export function abrirMenuLista(botao, mangaId, aoMudar) {
   menu.setAttribute("aria-label", "Adicionar a uma lista");
   const desligar = new AbortController();
   aberto = { menu, botao, desligar };
-  const desenhar = () => { menu.innerHTML = htmlMenu(mangaId); };
+  const desenhar = () => { menu.innerHTML = htmlMenu(mangaId, Boolean(aoOcultar)); };
   desenhar();
   menu.addEventListener("click", (e) => {
+    if (e.target.closest("[data-ocultar-manga]")) {
+      fecharMenuLista();
+      aoOcultar();
+      return;
+    }
     const item = e.target.closest("[data-lista]");
     if (!item) return;
     e.stopPropagation();   // o item é redesenhado: o clique não pode contar como "fora"
