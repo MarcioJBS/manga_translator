@@ -23,7 +23,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from balao import BRANCO, COR_MAX, ERODE, achar_balao
+from balao import BRANCO, COR_MAX, ERODE, EXPANDE_FRAC, EXPANDE_MIN, FOLGA, achar_balao
 
 BASE_DIR = Path(__file__).resolve().parent
 PROTEGIDAS_PATH = BASE_DIR / "protegidas.json"
@@ -276,6 +276,21 @@ def _quase_todo_na_caixa(peca: np.ndarray, caixa: Caixa | None) -> bool:
     return total > 0 and int(peca[max(0, y1):y2, max(0, x1):x2].sum()) >= LETRA_NA_BORDA * total
 
 
+def _so_perto_do_texto(tinta: np.ndarray, caixa: Caixa) -> np.ndarray:
+    """Tira da tinta os pedaços de desenho: maiores que a caixa do texto e não quase todos
+    perto dela. O "balão" às vezes vaza para o lado (tela de computador, móvel). Traço
+    pequeno sai mesmo longe: são pontos e letras que a caixa deixou de fora."""
+    x1, y1, x2, y2 = caixa
+    fx = max(int(EXPANDE_FRAC * (x2 - x1)), EXPANDE_MIN)
+    fy = max(int(EXPANDE_FRAC * (y2 - y1)), EXPANDE_MIN)
+    perto = (x1 - fx, y1 - fy, x2 + fx, y2 + fy)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(tinta, connectivity=8)
+    ficam = [i for i in range(1, n)
+             if (st[i, cv2.CC_STAT_WIDTH] <= x2 - x1 and st[i, cv2.CC_STAT_HEIGHT] <= y2 - y1)
+             or _quase_todo_na_caixa(lab == i, perto)]
+    return np.isin(lab, ficam).astype(np.uint8)
+
+
 def _limpar_balao(gray, out, sil, rect, protegidas, caixa: Caixa | None = None) -> tuple[Bloco, np.ndarray]:
     """Texto dentro de balão claro: some todo traço escuro do miolo do balão."""
     bx, by, bw, bh = rect
@@ -299,6 +314,15 @@ def _limpar_balao(gray, out, sil, rect, protegidas, caixa: Caixa | None = None) 
         tinta |= perto.astype(np.uint8)
         dentro = dentro | perto
         pode &= ~contorno
+    area = (bx, by, bx + bw, by + bh)
+    if caixa is not None:
+        so_texto = _so_perto_do_texto(tinta, caixa)
+        junto = (max(bx, caixa[0] - FOLGA), max(by, caixa[1] - FOLGA),
+                 min(bx + bw, caixa[2] + FOLGA), min(by + bh, caixa[3] + FOLGA))
+        if (tinta - so_texto)[junto[1]:junto[3], junto[0]:junto[2]].any():
+            # O desenho encosta no texto: o texto novo fica só onde estava o original.
+            area = junto
+        tinta = so_texto
     altura, caixa_texto = 0, (bx, by, bx + bw, by + bh)
     n, _, stats, _ = cv2.connectedComponentsWithStats(tinta, connectivity=8)
     if n > 1:
@@ -311,7 +335,7 @@ def _limpar_balao(gray, out, sil, rect, protegidas, caixa: Caixa | None = None) 
     _apaga_protegidas(texto, protegidas, 0, 0)
     if texto.any():
         _pintar_fundo(out, gray, texto, pode)
-    return Bloco(area=(bx, by, bx + bw, by + bh), texto=caixa_texto,
+    return Bloco(area=area, texto=caixa_texto,
                  altura_letra=altura, fundo_arte=False), pode
 
 
