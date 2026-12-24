@@ -34,16 +34,43 @@ function gravar(chave, valor) {
   }
 }
 
-async function pedir(url) {
+const VALIDADE_MANGAS_MS = 5000;   // a lista serve para várias telas seguidas e para a busca
+const emAndamento = new Map();     // url -> pedido que ainda não voltou
+let mangasGuardados = null;        // { quando, pedido }
+
+async function buscar(url) {
   const resposta = await fetch(url);
   if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status} para ${url}`);
   return resposta.json();
 }
 
+// Quem pede o que já está a caminho espera a mesma resposta, em vez de pedir de novo.
+function pedir(url) {
+  if (!emAndamento.has(url)) {
+    const pedido = buscar(url).finally(() => {
+      if (emAndamento.get(url) === pedido) emAndamento.delete(url);
+    });
+    emAndamento.set(url, pedido);
+  }
+  return emAndamento.get(url);
+}
+
+function listaDeMangas() {
+  if (mangasGuardados && Date.now() - mangasGuardados.quando < VALIDADE_MANGAS_MS) {
+    return mangasGuardados.pedido;
+  }
+  const pedido = pedir("/api/mangas").catch((erro) => {
+    mangasGuardados = null;
+    throw erro;
+  });
+  mangasGuardados = { quando: Date.now(), pedido };
+  return pedido;
+}
+
 const cacheManga = new Map();
 
 export const api = {
-  mangas: () => pedir("/api/mangas"),
+  mangas: listaDeMangas,
   async manga(id) {
     if (!cacheManga.has(id)) cacheManga.set(id, pedir(`/api/manga/${encodeURIComponent(id)}`));
     try {
@@ -53,7 +80,11 @@ export const api = {
       throw erro;
     }
   },
-  esquecer: () => cacheManga.clear(),
+  esquecer: () => {
+    cacheManga.clear();
+    mangasGuardados = null;
+    emAndamento.clear();   // o que está a caminho pode trazer a lista antiga
+  },
   historicoMangaDex: (sincronizar = false) =>
     pedir(`/api/mangadex/historico${sincronizar ? "?sincronizar=1" : ""}`),
   seguidos: (atualizar = false) => pedir(`/api/mangadex/seguidos${atualizar ? "?atualizar=1" : ""}`),

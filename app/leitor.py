@@ -33,6 +33,9 @@ RAIZ = Path(__file__).resolve().parent
 BIBLIOTECA = RAIZ.parent / "capitulos_baixados"   # compartilhada com o tradutor
 ESTATICOS = RAIZ / "leitor_web"
 MINIATURAS = RAIZ / "cache_miniaturas"
+PAGINAS = RAIZ / "cache_paginas"   # páginas do leitor convertidas para AVIF
+mimetypes.add_type("image/avif", ".avif")   # o Windows nem sempre conhece
+mimetypes.add_type("image/webp", ".webp")
 PORTA = 8765
 IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 INFO_ARQUIVO = "info.json"          # opcional: título, descrição, tags, autor
@@ -304,7 +307,7 @@ class Leitor(SimpleHTTPRequestHandler):
         arquivo = caminho_seguro(relativo)
         if arquivo is None:
             return self.send_error(HTTPStatus.NOT_FOUND, "Imagem nao encontrada")
-        return self._arquivo(arquivo)
+        return self._arquivo(miniaturas.pagina(arquivo, PAGINAS))
 
     def _capa(self, relativo: str) -> None:
         arquivo = caminho_seguro(relativo)
@@ -313,10 +316,18 @@ class Leitor(SimpleHTTPRequestHandler):
         return self._arquivo(miniaturas.gerar(arquivo, MINIATURAS))
 
     def _arquivo(self, arquivo: Path) -> None:
+        dados = arquivo.stat()
+        etag = f'"{dados.st_mtime_ns:x}-{dados.st_size:x}"'
+        if self.headers.get("If-None-Match") == etag:   # o navegador já tem essa imagem
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
         corpo = arquivo.read_bytes()
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", mimetypes.guess_type(arquivo.name)[0] or "image/jpeg")
         self.send_header("Cache-Control", "no-cache")
+        self.send_header("ETag", etag)
         self.send_header("Content-Length", str(len(corpo)))
         self.end_headers()
         self.wfile.write(corpo)

@@ -80,6 +80,43 @@ class TesteMiniaturas(unittest.TestCase):
                 self.assertEqual(miniaturas.gerar(original, self.cache), original)
         self.assertEqual(list(self.cache.iterdir()), [])
 
+    def test_capa_sai_em_avif(self):
+        mini = miniaturas.gerar(self._imagem((900, 1300)), self.cache)
+        self.assertEqual(mini.suffix, ".avif")
+
+    def test_pagina_sai_em_avif_menor_e_do_mesmo_tamanho(self):
+        original = self.pasta / "pagina.png"
+        Image.effect_noise((600, 900), 20).save(original)
+        nova = miniaturas.pagina(original, self.cache)
+        self.assertEqual((nova.suffix, self._tamanho(nova)), (".avif", (600, 900)))
+        self.assertLess(nova.stat().st_size, original.stat().st_size)
+
+    def test_pagina_que_nao_encolhe_fica_no_original_sem_codificar_de_novo(self):
+        original = self._imagem((4, 4), "ponto.png")
+        self.assertEqual(miniaturas.pagina(original, self.cache), original)
+        with mock.patch.object(miniaturas.Image, "open", side_effect=AssertionError("codificou de novo")):
+            self.assertEqual(miniaturas.pagina(original, self.cache), original)
+
+    def test_pagina_que_ja_e_webp_nao_e_convertida(self):
+        original = self._imagem((600, 900), "pronta.webp")
+        self.assertEqual(miniaturas.pagina(original, self.cache), original)
+        self.assertFalse(self.cache.exists())
+
+    def test_tira_muito_alta_fica_no_original(self):
+        original = self._imagem((100, 20000), "tira.png")
+        self.assertEqual(miniaturas.pagina(original, self.cache), original)
+
+    def test_cinza_de_16_bits_fica_no_original(self):
+        original = self.pasta / "cinza16.png"
+        Image.new("I;16", (600, 900), 20000).save(original)
+        self.assertEqual(miniaturas.pagina(original, self.cache), original)
+
+    def test_erro_do_codificador_devolve_o_original(self):
+        original = self._imagem((600, 900), "p.png")
+        with mock.patch.object(Image.Image, "save", side_effect=RuntimeError("encoder")):
+            with self.assertLogs("miniaturas", "WARNING"):
+                self.assertEqual(miniaturas.pagina(original, self.cache), original)
+
 
 if __name__ == "__main__":
     unittest.main()
