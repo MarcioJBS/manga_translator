@@ -3,6 +3,7 @@ import { api, biblioteca, esc, haQuanto, historico, lidos, urlCapa } from "./dad
 import { esqueletoGrade, esqueletoLinhas } from "./esqueleto.js";
 import { htmlFiltros, htmlRecomendacoes, parametrosFiltros } from "./extras.js";
 import { htmlPaginas, ligarPaginas, paginaAtual, POR_PAGINA } from "./paginas.js";
+import { abrirMenuLista, listas } from "./listas.js";
 
 const linkLer = (id, cap, pagina = 0) =>
   `#/ler/${encodeURIComponent(id)}/${encodeURIComponent(cap)}/${pagina + 1}`;
@@ -21,12 +22,23 @@ function progressoTraducao(m) {
 function cartao(m) {
   const p = progressoTraducao(m);
   const caps = m.capitulos.filter((c) => c.traduzidas > 0).length;
-  return `<a class="cartao" href="${linkObra(m.id)}">
-    <div class="capa">${capa(m)}</div>
-    <div class="titulo">${esc(m.titulo)}</div>
-    <div class="sub"><span class="num">${caps}/${m.capitulos.length}</span> caps traduzidos</div>
+  return `<div class="cartao">
+    <a class="cartao-link" href="${linkObra(m.id)}">
+      <div class="capa">${capa(m)}</div>
+      <div class="titulo">${esc(m.titulo)}</div>
+    </a>
+    <div class="sub-linha">
+      <div class="sub"><span class="num">${caps}/${m.capitulos.length}</span> caps traduzidos</div>
+      <button type="button" class="pontos" data-menu="${esc(m.id)}" aria-haspopup="dialog" aria-expanded="false"
+        title="Adicionar a uma lista" aria-label="Adicionar ${esc(m.titulo)} a uma lista">•••</button>
+    </div>
     <div class="barra" title="${p.pct}% das páginas traduzidas"><i style="width:${p.pct}%"></i></div>
-  </a>`;
+  </div>`;
+}
+
+export function ligarCartoes(raiz, aoMudar) {
+  raiz.querySelectorAll("[data-menu]").forEach((b) =>
+    b.addEventListener("click", () => abrirMenuLista(b, b.dataset.menu, aoMudar)));
 }
 
 function linhaHistorico(m, h) {
@@ -78,15 +90,41 @@ export async function telaInicio(busca) {
     ${htmlPaginas("inicio", dados)}`;
 }
 
+let listaNaTela = "biblioteca";   // qual aba da Biblioteca está aberta
+
 export async function telaBiblioteca(busca) {
-  const ids = biblioteca.ids();
+  const grupos = [{ id: "biblioteca", nome: "Biblioteca", mangas: biblioteca.ids() }, ...listas.todas()];
+  const atual = grupos.find((g) => g.id === listaNaTela) ?? grupos[0];
+  listaNaTela = atual.id;
+  const ids = atual.mangas;   // sem ids o servidor devolveria todos: nem pergunta
   const dados = ids.length
-    ? await api.paginaMangas({ pagina: paginaAtual("biblioteca", busca), por_pagina: POR_PAGINA, busca, id: ids })
+    ? await api.paginaMangas({ pagina: paginaAtual("biblioteca", JSON.stringify([busca, atual.id])),
+      por_pagina: POR_PAGINA, busca, id: ids })
     : { itens: [], paginas: 1 };
-  return `<h2 class="secao">Biblioteca</h2>` + (dados.itens.length
+  const chips = grupos.map((g) => `<button class="chip ${g.id === atual.id ? "ligado" : ""}"
+    data-aba-lista="${esc(g.id)}">${esc(g.nome)}</button>`).join("");
+  const vazio = busca && ids.length ? `Nada encontrado para “${esc(busca)}”.`
+    : atual.id === "biblioteca"
+      ? "Sua biblioteca está vazia. Na página de um mangá, clique em “Adicionar à biblioteca”."
+      : "Nenhum mangá nesta lista. Use os três pontos embaixo da capa.";
+  return `<div class="titulo-tela"><h2 class="secao">${esc(atual.nome)}</h2>
+      ${atual.propria ? `<button class="botao contorno mini" id="excluir-lista">Excluir lista</button>` : ""}</div>
+    <div class="chips">${chips}</div>` + (dados.itens.length
     ? `<div class="grade">${dados.itens.map(cartao).join("")}</div>${htmlPaginas("biblioteca", dados)}`
-    : `<p class="vazio">${busca && ids.length ? `Nada encontrado para “${esc(busca)}”.`
-      : "Sua biblioteca está vazia. Na página de um mangá, clique em “Adicionar à biblioteca”."}</p>`);
+    : `<p class="vazio">${vazio}</p>`);
+}
+
+export function ligarBiblioteca(raiz, redesenhar) {
+  ligarCartoes(raiz, redesenhar);
+  raiz.querySelectorAll("[data-aba-lista]").forEach((b) => b.addEventListener("click", () => {
+    listaNaTela = b.dataset.abaLista;
+    redesenhar();
+  }));
+  raiz.querySelector("#excluir-lista")?.addEventListener("click", () => {
+    if (!confirm("Excluir esta lista? Os mangás continuam no computador.")) return;
+    listas.excluir(listaNaTela);
+    redesenhar();
+  });
 }
 
 const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "");
@@ -246,7 +284,8 @@ async function completarParecidos(raiz, id) {
   const alvo = raiz.querySelector("#parecidos");
   if (!alvo) return;
   try {
-    const html = await htmlRecomendacoes(await api.manga(id));
+    const html = await htmlRecomendacoes(await api.manga(id))
+      || `<p class="vazio">Nada parecido por aqui ainda.</p>`;
     parecidosVistos.set(id, html);
     alvo.innerHTML = html;
   } catch (erro) {
@@ -255,59 +294,115 @@ async function completarParecidos(raiz, id) {
   }
 }
 
+let maisNovosPrimeiro = true;                  // ordem da lista de capítulos
+let abaDaObra = { id: "", aba: "capitulos" };  // redesenhar a página não volta para "Capítulos"
+
+function fichaDaObra(m) {
+  const bloco = (titulo, valores) => (valores.length ? `<h3>${titulo}</h3><div class="tags">
+    ${valores.map((v) => `<span class="tag">${esc(v)}</span>`).join("")}</div>` : "");
+  return bloco("Autor", [m.autor].filter(Boolean)) + bloco("Gêneros", m.tags)
+    + bloco("Status", [m.status].filter(Boolean)) + bloco("Ano", [m.ano].filter(Boolean));
+}
+
 export async function telaManga(id) {
   const m = await api.manga(id);
   const h = historico.de(m.id);
   const lidosAqui = lidos.de(m.id);
   const primeiro = m.capitulos.find((c) => c.total);
   const naBib = biblioteca.tem(m.id);
+  const favorito = listas.tem("favoritos", m.id);
   const faltam = m.capitulos.filter(faltaTraduzir);
+  const aba = abaDaObra.id === m.id && m.tags.length ? abaDaObra.aba : "capitulos";
+  const caps = maisNovosPrimeiro ? [...m.capitulos].reverse() : m.capitulos;
+  const tudoLido = m.capitulos.length > 0 && m.capitulos.every((c) => lidosAqui.has(c.nome));
+  const ficha = fichaDaObra(m);
   const botaoLer = h
-    ? `<a class="botao primario" href="${linkLer(m.id, h.cap, h.pagina)}">Continuar · ${esc(h.cap)}</a>`
-    : primeiro ? `<a class="botao primario" href="${linkLer(m.id, primeiro.nome)}">Começar a ler</a>` : "";
+    ? `<a class="botao contorno" href="${linkLer(m.id, h.cap, h.pagina)}">▷ Continuar · ${esc(h.cap)}</a>`
+    : primeiro ? `<a class="botao contorno" href="${linkLer(m.id, primeiro.nome)}">▷ Começar a ler</a>` : "";
+  const botaoAba = (nome, rotulo) => `<button role="tab" data-aba="${nome}" aria-selected="${aba === nome}"
+    class="${aba === nome ? "ligado" : ""}">${rotulo}</button>`;
   return `
     <section class="obra" aria-labelledby="titulo-obra">
       <div class="fundo-capa" style="background-image:url('${m.capa ? urlCapa(m.capa) : ""}')"></div>
       <div class="obra-topo">
         <div class="capa">${capa(m)}</div>
-        <div>
+        <div class="obra-dados">
           <h1 id="titulo-obra">${esc(m.titulo)}</h1>
           ${m.titulo_original ? `<div class="original">${esc(m.titulo_original)}</div>` : ""}
           ${m.autor ? `<div class="autor">${esc(m.autor)}</div>` : ""}
+          <div class="acoes">
+            <button class="botao primario" id="alternar-bib">
+              ${naBib ? "✔ Na biblioteca" : "+ Adicionar à biblioteca"}</button>
+            <button class="botao contorno quadrado ${favorito ? "ligado" : ""}" id="favoritar"
+              aria-pressed="${favorito}" title="${favorito ? "Tirar dos favoritos" : "Favoritar"}"
+              aria-label="Favoritar">${favorito ? "★" : "☆"}</button>
+            <button class="botao contorno" id="abrir-listas" aria-haspopup="dialog" aria-expanded="false">
+              ☰ Adicionar à lista</button>
+            ${botaoLer}
+            ${faltam.length ? `<button class="botao contorno" id="abrir-traduzir">Traduzir</button>` : ""}
+          </div>
+          <div class="tags">
+            ${m.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}
+            ${m.status || m.ano ? `<span class="tag status">● ${esc([m.ano, m.status].filter(Boolean).join(" · "))}</span>` : ""}
+          </div>
         </div>
-      </div>
-      <div class="tags">
-        ${m.status ? `<span class="tag status">${esc(m.status)}</span>` : ""}
-        ${m.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")}
-      </div>
-      <div class="acoes">
-        ${botaoLer}
-        <button class="botao contorno ${naBib ? "ligado" : ""}" id="alternar-bib">
-          ${naBib ? "✔ Na biblioteca" : "+ Adicionar à biblioteca"}</button>
-        ${faltam.length ? `<button class="botao contorno" id="abrir-traduzir">Traduzir</button>` : ""}
       </div>
       ${m.descricao ? `<p class="descricao">${esc(m.descricao)}</p>` : ""}
     </section>
-    <h2 class="secao">Capítulos <span class="num" style="color:var(--apagado);font-size:14px">${m.capitulos.length}</span></h2>
-    <div class="capitulos">
-      ${m.capitulos.map((c) => linhaCap(m, c, lidosAqui.has(c.nome), h)).join("")}
+    <div class="abas" role="tablist">
+      ${botaoAba("capitulos", `Capítulos <span class="num">${m.capitulos.length}</span>`)}
+      ${m.tags.length ? botaoAba("parecidos", "Parecidos") : ""}
     </div>
-    ${janelaTraduzir(faltam)}
+    <div class="obra-corpo ${ficha ? "" : "sem-ficha"}" data-painel="capitulos" ${aba === "capitulos" ? "" : "hidden"}>
+      ${ficha ? `<aside class="ficha">${ficha}</aside>` : ""}
+      <div>
+        <div class="barra-caps">
+          <button class="botao contorno mini" id="ordem-caps">
+            ${maisNovosPrimeiro ? "↓ Mais novos primeiro" : "↑ Mais antigos primeiro"}</button>
+          <button class="botao contorno mini" id="marcar-tudo" data-lido-tudo="${tudoLido ? "" : "1"}">
+            ${tudoLido ? "Desmarcar todos" : "✔✔ Marcar todos como lidos"}</button>
+        </div>
+        <div class="capitulos">
+          ${caps.map((c) => linhaCap(m, c, lidosAqui.has(c.nome), h)).join("")}
+        </div>
+      </div>
+    </div>
     ${m.tags.length
-      ? `<div id="parecidos">${parecidosVistos.get(m.id)
-          ?? `<h2 class="secao">Parecidos</h2>${esqueletoGrade(6)}`}</div>`
-      : ""}`;
+      ? `<div id="parecidos" data-painel="parecidos" ${aba === "parecidos" ? "" : "hidden"}>${
+        parecidosVistos.get(m.id) ?? esqueletoGrade(6)}</div>`
+      : ""}
+    ${janelaTraduzir(faltam)}`;
 }
 
-// Cliques da página do mangá (biblioteca e marcar como lido) sem recarregar dados.
+// Cliques da página do mangá (biblioteca, listas, ordem e lidos) sem recarregar dados.
 export function ligarManga(raiz, id, redesenhar) {
   ligarTraduzir(raiz, id);
   completarParecidos(raiz, id);
-  raiz.querySelector("#alternar-bib")?.addEventListener("click", () => {
+  const clicar = (seletor, acao) => raiz.querySelector(seletor)?.addEventListener("click", acao);
+  clicar("#alternar-bib", () => {
     biblioteca.alternar(id);
     redesenhar();
   });
-  raiz.querySelectorAll("[data-lido]").forEach((b) => b.addEventListener("click", (e) => {
+  clicar("#favoritar", () => {
+    listas.alternar("favoritos", id);
+    redesenhar();
+  });
+  clicar("#abrir-listas", (e) => abrirMenuLista(e.currentTarget, id, redesenhar));
+  clicar("#ordem-caps", () => {
+    maisNovosPrimeiro = !maisNovosPrimeiro;
+    redesenhar();
+  });
+  clicar("#marcar-tudo", async (e) => {
+    const marcar = Boolean(e.currentTarget.dataset.lidoTudo);
+    const m = await api.manga(id);
+    lidos.definir(id, m.capitulos.map((c) => c.nome), marcar);
+    redesenhar();
+  });
+  raiz.querySelectorAll("[data-aba]").forEach((b) => b.addEventListener("click", () => {
+    abaDaObra = { id, aba: b.dataset.aba };
+    redesenhar();
+  }));
+  raiz.querySelectorAll("[data-lido]").forEach((b) => b.addEventListener("click", () => {
     lidos.alternar(id, b.dataset.lido);
     redesenhar();
   }));

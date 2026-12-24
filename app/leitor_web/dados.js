@@ -206,6 +206,11 @@ export const lidos = {
     if (lista.includes(cap)) return;
     gravar(CHAVE.lidos, { ...atual, [mangaId]: [...lista, cap] });
   },
+  definir(mangaId, caps, lido) {   // vários capítulos de uma vez
+    const atual = ler(CHAVE.lidos, {});
+    const resto = (atual[mangaId] || []).filter((c) => !caps.includes(c));
+    gravar(CHAVE.lidos, { ...atual, [mangaId]: lido ? [...resto, ...caps] : resto });
+  },
   alternar(mangaId, cap) {
     const atual = ler(CHAVE.lidos, {});
     const lista = atual[mangaId] || [];

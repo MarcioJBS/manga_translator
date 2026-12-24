@@ -4,7 +4,7 @@ import { abrirLeitor, fecharLeitor } from "./ler.js";
 import { debounce } from "./debounce.js";
 import { esqueletoTela } from "./esqueleto.js";
 import { ligarPaginas } from "./paginas.js";
-import { esquecerTelas, ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
+import { esquecerTelas, ligarBiblioteca, ligarCartoes, ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
 import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
@@ -72,7 +72,12 @@ async function mostrar() {
       };
       await desenhar();
     } else if (nome === "biblioteca") {
-      if (pintar(await telaBiblioteca(filtro))) ligarPaginas(conteudo, mostrar);
+      const desenhar = async () => {
+        if (!pintar(await telaBiblioteca(filtro))) return;
+        ligarBiblioteca(conteudo, desenhar);
+        ligarPaginas(conteudo, mostrar);
+      };
+      await desenhar();
     } else if (nome === "mangadex") {
       const desenhar = async (atualizar = false) => {
         if (atualizar) mostrarEsqueleto(nome);
@@ -122,6 +127,7 @@ async function mostrar() {
         if (!pintar(await telaInicio(filtro))) return;
         if (aberto) conteudo.querySelector(".filtros")?.setAttribute("open", "");
         ligarFiltros(conteudo, desenhar);
+        ligarCartoes(conteudo, () => {});   // marcar numa lista não muda o Início
         ligarPaginas(conteudo, mostrar);
       };
       await desenhar();
