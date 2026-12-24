@@ -15,7 +15,6 @@ import argparse
 import json
 import os
 import re
-import shutil
 import stat
 import sys
 import threading
@@ -34,6 +33,7 @@ EXTENSOES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "
 PARALELO = 4              # imagens baixadas ao mesmo tempo dentro de um capítulo
 MAX_NOMES_FALHA = 5       # capítulos com falha citados pelo nome na guia Downloads
 PAUSA_CDN = 0.1          # intervalo entre pedidos a um CDN de terceiros (i0.wp.com, por exemplo)
+INCOMPLETO = ".incompleto"   # fica na pasta do capítulo enquanto faltar página
 _PROIBIDOS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -68,8 +68,21 @@ def baixar_imagem(host: Host, url: str, destino_sem_ext: Path) -> Path:
     tipo = resp.headers.get("content-type", "").split(";")[0]
     ext = EXTENSOES.get(tipo) or Path(urlparse(url).path).suffix.lower() or ".jpg"
     caminho = destino_sem_ext.with_suffix(ext)
-    caminho.write_bytes(resp.content)
+    gravar_inteiro(caminho, resp.content)
     return caminho
+
+
+def gravar_inteiro(caminho: Path, conteudo: bytes) -> None:
+    """Grava num arquivo temporário e renomeia: desligar no meio não deixa página cortada."""
+    parte = caminho.with_name(caminho.name + ".parte")
+    parte.write_bytes(conteudo)
+    parte.replace(caminho)
+
+
+def pagina_pronta(originais: Path, numero: int) -> Path | None:
+    """A página já gravada inteira por uma tentativa anterior, se houver."""
+    return next((a for a in originais.glob(f"{numero:03d}.*")
+                 if a.suffix != ".parte" and a.stat().st_size > 0), None)
 
 
 def salvar_info(host: Host, detalhe, pasta: Path) -> None:
@@ -124,7 +137,9 @@ def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None)
     nome = nome_do_capitulo(cap)
     pasta = pasta_obra / nome
     originais, traduzidas = pasta / "originais", pasta / "traduzidas_ptbr"
-    if traduzidas.is_dir() and any(traduzidas.iterdir()):
+    marca = pasta / INCOMPLETO
+    retomando = marca.exists()
+    if not retomando and traduzidas.is_dir() and any(traduzidas.iterdir()):
         ja = sum(1 for _ in traduzidas.iterdir())
         if ao_baixar:
             ao_baixar(ja, ja)
@@ -134,17 +149,21 @@ def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None)
         raise ErroHost("capítulo sem páginas")
     originais.mkdir(parents=True, exist_ok=True)
     traduzidas.mkdir(parents=True, exist_ok=True)
+    marca.touch()
     do_site, de_cdn = _cadencia_das_imagens(host), Cadencia(PAUSA_CDN)
 
     def uma_pagina(i: int, url: str) -> None:
-        (do_site if _do_site(host, url) else de_cdn).esperar()
-        try:
-            arquivo = baixar_imagem(host, url, originais / f"{i:03d}")
-        except requests.HTTPError as e:
-            if e.response is not None and e.response.status_code == 404:
-                raise ErroHost(f"a página {i} não existe nem no {host.nome} (o capítulo está fora do ar lá)") from e
-            raise
-        shutil.copy2(arquivo, traduzidas / arquivo.name)
+        arquivo = pagina_pronta(originais, i) if retomando else None
+        if arquivo is None:
+            (do_site if _do_site(host, url) else de_cdn).esperar()
+            try:
+                arquivo = baixar_imagem(host, url, originais / f"{i:03d}")
+            except requests.HTTPError as e:
+                if e.response is not None and e.response.status_code == 404:
+                    raise ErroHost(
+                        f"a página {i} não existe nem no {host.nome} (o capítulo está fora do ar lá)") from e
+                raise
+        gravar_inteiro(traduzidas / arquivo.name, arquivo.read_bytes())
 
     with ThreadPoolExecutor(max_workers=PARALELO) as pool:
         futuros = [pool.submit(uma_pagina, i, url) for i, url in enumerate(urls, 1)]
@@ -159,12 +178,16 @@ def baixar_capitulo(host: Host, cap: Capitulo, pasta_obra: Path, ao_baixar=None)
             pool.shutdown(wait=True)
             apagar_pastas_vazias(pasta)   # sem isso o leitor mostra um capítulo sem páginas
             raise
+    marca.unlink()
     return f"{nome}: {len(urls)} páginas"
 
 
 def apagar_pastas_vazias(pasta: Path) -> None:
     """Remove o capítulo que ficou sem nenhuma página; o que já foi baixado nunca é apagado."""
-    for sub in (pasta / "originais", pasta / "traduzidas_ptbr", pasta):
+    paginas = (pasta / "originais", pasta / "traduzidas_ptbr")
+    if not any(sub.is_dir() and any(sub.iterdir()) for sub in paginas):
+        (pasta / INCOMPLETO).unlink(missing_ok=True)
+    for sub in (*paginas, pasta):
         try:
             if sub.is_dir() and not any(sub.iterdir()):
                 os.chmod(sub, stat.S_IWRITE)   # pasta copiada como "somente leitura" não deixa apagar

@@ -1,5 +1,5 @@
 // Busca avançada (filtros do Início), recomendações por tags e conquistas de leitura.
-import { api, biblioteca, esc, historico, lidos, urlImagem } from "./dados.js";
+import { api, biblioteca, esc, historico, lidos, urlCapa } from "./dados.js";
 
 // ---------- busca avançada ----------
 const filtros = { tags: new Set(), status: "", traducao: "" };
@@ -63,7 +63,7 @@ function parecenca(a, b) {
 export async function htmlRecomendacoes(m) {
   if (!m.tags.length) return "";
   const locais = (await api.mangas()).filter((o) => o.id !== m.id)
-    .map((o) => ({ titulo: o.titulo, capa: o.capa ? urlImagem(o.capa) : "", tags: o.tags,
+    .map((o) => ({ titulo: o.titulo, capa: o.capa ? urlCapa(o.capa) : "", tags: o.tags,
                    link: `#/manga/${encodeURIComponent(o.id)}`, onde: "Na sua pasta", mdId: o.mangadex_id }));
   const idsLocais = new Set(locais.map((o) => o.mdId).filter(Boolean).concat(m.mangadex_id || []));
   const seguidos = await api.seguidos().then((d) => d.mangas).catch(() => []);

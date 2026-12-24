@@ -1,13 +1,13 @@
 // Aba Novidades: capítulos novos em português (dos mangás baixados e dos seguidos no MangaDex),
 // o contador ao lado de "Novidades" no menu e o aviso do Windows quando aparece algo novo.
-import { api, avisadas, esc, haQuanto, urlImagem } from "./dados.js";
+import { api, avisadas, esc, haQuanto, urlCapa } from "./dados.js";
 
 const CONSULTA_MS = 60 * 1000;   // o contador relê o resultado salvo (local, sem internet)
 
 const numeros = (novos) => novos.map((n) => n.numero.toLocaleString("pt-BR")).join(", ");
 const capa = (item) => {
   if (!item.capa) return `<div class="sem-capa"></div>`;
-  const src = item.capa.startsWith("http") ? item.capa : urlImagem(item.capa);
+  const src = item.capa.startsWith("http") ? item.capa : urlCapa(item.capa);
   return `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
 };
 

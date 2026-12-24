@@ -1,10 +1,12 @@
 // Rotas pelo endereço (#/...): Início, Biblioteca, Histórico, mangá e leitor.
 import { api, esc } from "./dados.js";
 import { abrirLeitor, fecharLeitor } from "./ler.js";
+import { esqueletoTela } from "./esqueleto.js";
 import { ligarManga, telaBiblioteca, telaHistorico, telaInicio, telaManga } from "./telas.js";
 import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
+import { ligarHosts, telaHosts } from "./hosts.js";
 import { acompanharNovidades, ligarNovidades, telaNovidades } from "./novidades.js";
 
 const conteudo = document.getElementById("conteudo");
@@ -21,62 +23,94 @@ function marcarMenu(nome) {
   document.body.classList.remove("menu-aberto");
 }
 
+const ATRASO_ESQUELETO_MS = 120;   // resposta mais rápida que isso não precisa de skeleton
+let vez = 0;                       // só a navegação mais recente desenha na tela
+let rotaDesenhada = null;          // redesenhar a mesma tela não volta para o skeleton
+let relogioEsqueleto;
+
+function mostrarEsqueleto(nome) {
+  conteudo.innerHTML = esqueletoTela(nome);
+  rotaDesenhada = null;
+  window.scrollTo(0, 0);
+}
+
 async function mostrar() {
   const { nome, args } = rotaAtual();
+  const rota = location.hash;
+  const meu = ++vez;
+  clearTimeout(relogioEsqueleto);
+  const pintar = (html) => {
+    if (meu !== vez) return false;
+    clearTimeout(relogioEsqueleto);
+    conteudo.innerHTML = html;
+    rotaDesenhada = rota;
+    return true;
+  };
   try {
     if (nome === "ler") {
-      await abrirLeitor(args[0], args[1], Number(args[2]));
+      await abrirLeitor(args[0], args[1], Number(args[2]), () => meu === vez);
       return;
     }
     fecharLeitor();
     marcarMenu(nome);
     const filtro = busca.value.trim();
+    busca.hidden = nome === "hosts";   // a tela Hosts tem a própria busca (consulta o site só no Enter)
+    if (rota !== rotaDesenhada) {
+      relogioEsqueleto = setTimeout(() => mostrarEsqueleto(nome), ATRASO_ESQUELETO_MS);
+    }
     if (nome === "manga") {
       const desenhar = async () => {
-        conteudo.innerHTML = await telaManga(args[0]);
-        ligarManga(conteudo, args[0], desenhar);
+        if (pintar(await telaManga(args[0]))) ligarManga(conteudo, args[0], desenhar);
       };
       await desenhar();
     } else if (nome === "biblioteca") {
-      conteudo.innerHTML = await telaBiblioteca(filtro);
+      pintar(await telaBiblioteca(filtro));
     } else if (nome === "mangadex") {
       const desenhar = async (atualizar = false) => {
-        conteudo.innerHTML = await telaMangaDex(filtro, atualizar);
-        ligarMangaDex(conteudo, desenhar);
+        if (atualizar) mostrarEsqueleto(nome);
+        try {
+          if (pintar(await telaMangaDex(filtro, atualizar))) ligarMangaDex(conteudo, desenhar);
+        } catch (erro) {
+          if (!atualizar) throw erro;
+          console.error(erro);
+          if (meu === vez) mostrar();   // tira o skeleton: relê a cópia salva ou mostra o erro
+        }
       };
-      conteudo.innerHTML = `<p class="vazio">Buscando seus mangás no MangaDex…</p>`;
       await desenhar();
     } else if (nome === "downloads") {
       if (args[0]) {
-        conteudo.innerHTML = await telaDownload(args[0]);
-        ligarDownload(conteudo, args[0]);
+        if (pintar(await telaDownload(args[0]))) ligarDownload(conteudo, args[0]);
       } else {
-        conteudo.innerHTML = await telaDownloads();
-        ligarDownloads(conteudo);
+        if (pintar(await telaDownloads())) ligarDownloads(conteudo);
       }
+    } else if (nome === "hosts") {
+      if (pintar(await telaHosts())) ligarHosts(conteudo);
     } else if (nome === "novidades") {
       const desenhar = async () => {
-        conteudo.innerHTML = await telaNovidades();
-        ligarNovidades(conteudo, desenhar);
+        if (pintar(await telaNovidades())) ligarNovidades(conteudo, desenhar);
       };
       await desenhar();
     } else if (nome === "conquistas") {
-      conteudo.innerHTML = await telaConquistas();
+      pintar(await telaConquistas());
     } else if (nome === "historico") {
-      conteudo.innerHTML = await telaHistorico(filtro);
+      const { html, completar } = await telaHistorico(filtro);
+      if (pintar(html)) completar(conteudo);
     } else {
       const desenhar = async () => {
         const aberto = conteudo.querySelector(".filtros")?.open;
-        conteudo.innerHTML = await telaInicio(filtro);
+        if (!pintar(await telaInicio(filtro))) return;
         if (aberto) conteudo.querySelector(".filtros")?.setAttribute("open", "");
         ligarFiltros(conteudo, desenhar);
       };
       await desenhar();
     }
-    window.scrollTo(0, 0);
+    if (meu === vez) window.scrollTo(0, 0);
   } catch (erro) {
-    fecharLeitor();
     console.error(erro);
+    if (meu !== vez) return;
+    clearTimeout(relogioEsqueleto);
+    rotaDesenhada = null;
+    fecharLeitor();
     const caiu = erro instanceof TypeError;   // fetch sem resposta = servidor fechado
     conteudo.innerHTML = caiu
       ? `<p class="vazio">O Tobi Manga's parou de rodar no computador.<br>

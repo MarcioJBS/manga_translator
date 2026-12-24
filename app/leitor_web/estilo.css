@@ -267,7 +267,34 @@ dialog h3 { margin: 0 0 14px; color: #fff; }
 .opcao { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0; cursor: pointer; }
 .aviso-janela { min-height: 20px; margin: 10px 0 0; color: var(--magenta); font-size: 13px; }
 .acoes-janela { display: flex; justify-content: flex-end; gap: 10px; margin-top: 12px; }
+.lista-escolha { max-height: 45vh; overflow-y: auto; border-top: 1px solid var(--borda); }
 .linha { position: relative; }
 .linha .esticado { color: inherit; }
 .linha .esticado::after { content: ""; position: absolute; inset: 0; }
 .linha .lado .botao { position: relative; z-index: 1; }
+
+/* ---------- hosts ---------- */
+.busca-host { display: flex; gap: 10px; margin-bottom: 20px; }
+.busca-host .campo { margin-bottom: 0; }
+.paginas-host { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 24px 0; }
+.paginas-host button:disabled { opacity: .4; cursor: default; }
+
+/* ---------- skeletons de carregamento ---------- */
+.esqueleto { display: block; background: var(--borda); border-radius: 5px; animation: sk-pulso 1.2s ease-in-out infinite; }
+@keyframes sk-pulso { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .esqueleto { animation: none; } }
+.cartao .capa.esqueleto { border-radius: var(--raio); }
+.cartao:hover .capa.esqueleto { transform: none; border-color: var(--borda-2); }
+.sk-titulo { width: 180px; height: 22px; margin: 30px 0 14px; }
+#conteudo > .sk-titulo:first-child { margin-top: 0; }
+.sk-texto { height: 13px; width: 85%; margin: 4px 0; }
+.sk-texto.curto { width: 45%; }
+.sk-miniatura { width: 54px; height: 76px; flex: none; }
+.sk-ponto { width: 16px; height: 16px; border-radius: 50%; }
+.sk-obra-texto { flex: 1; align-self: stretch; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }
+.sk-nome { width: min(420px, 90%); height: 38px; }
+.sk-acoes { margin-top: 20px; }
+.sk-botao { width: 160px; height: 44px; border-radius: var(--raio); }
+.sk-nivel { height: 150px; border-radius: 12px; }
+.sk-emblema { height: 90px; border-radius: var(--raio); }
+@media (max-width: 820px) { .sk-obra-texto { width: 100%; flex: none; } }

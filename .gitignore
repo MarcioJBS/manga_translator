@@ -30,3 +30,6 @@ desktop.ini
 
 # Estado dos downloads (gerado pelo app)
 app/downloads/
+
+# Miniaturas das capas (geradas pelo app)
+app/cache_miniaturas/

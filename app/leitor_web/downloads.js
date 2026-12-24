@@ -1,6 +1,6 @@
 // Guia Downloads: o que está baixando agora, os últimos baixados, o "+" para colar um link
 // e, ao clicar numa obra, o progresso capítulo por capítulo. Atualiza sozinha a cada 2 s.
-import { api, esc, haQuanto, urlImagem } from "./dados.js";
+import { api, esc, haQuanto, urlCapa } from "./dados.js";
 
 const INTERVALO_MS = 2000;
 const EM_ANDAMENTO = ["iniciando", "baixando", "traduzindo"];
@@ -12,7 +12,7 @@ const CLASSE = { concluido: "pronto", erro: "nada", interrompido: "nada", pausad
 
 const pct = (fracao) => Math.round(Math.min(Math.max(fracao, 0), 1) * 100);
 const selo = (estado) => `<span class="selo ${CLASSE[estado] || "parcial"}">${ROTULO[estado] || esc(estado)}</span>`;
-const capaHtml = (d) => d.capa ? `<img src="${esc(urlImagem(d.capa))}" alt="">` : `<div class="sem-capa"></div>`;
+const capaHtml = (d) => d.capa ? `<img src="${esc(urlCapa(d.capa))}" alt="">` : `<div class="sem-capa"></div>`;
 
 function resumoLinha(d) {
   return d.estado === "traduzindo"

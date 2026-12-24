@@ -123,6 +123,10 @@ class Andamento:
             self._estado["pasta"] = nome
             self._salvar()
 
+    def bater(self) -> None:
+        """Só renova o horário: mostra que o processo continua vivo."""
+        self._salvar()
+
     def etapa(self, estado: str) -> None:
         self._estado["estado"] = estado
         self._salvar()

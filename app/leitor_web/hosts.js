@@ -1,0 +1,110 @@
+// Tela "Hosts": escolhe um site, vê o que saiu por último ou busca pelo nome, e baixa a obra.
+import { api, esc } from "./dados.js";
+import { esqueletoGrade } from "./esqueleto.js";
+
+let hostAtual = "";
+let termo = "";
+let pagina = 1;
+let pedido = 0;   // só o pedido mais recente desenha o resultado
+
+export async function telaHosts() {
+  const hosts = await api.hosts();
+  if (!hosts.some((h) => h.codigo === hostAtual)) hostAtual = hosts[0]?.codigo || "";
+  const chips = hosts.map((h) =>
+    `<button class="chip ${h.codigo === hostAtual ? "ligado" : ""}" data-host="${esc(h.codigo)}">${esc(h.nome)}</button>`)
+    .join("");
+  return `<div class="titulo-tela"><h2 class="secao">Hosts</h2></div>
+    <div class="chips">${chips}</div>
+    <form class="busca-host" id="form-host" role="search">
+      <input class="campo" id="busca-host" type="search" value="${esc(termo)}" autocomplete="off"
+        placeholder="Buscar neste site… (Enter)" aria-label="Buscar neste site">
+      <button type="submit" class="botao primario">Buscar</button>
+    </form>
+    <div id="resultado-host" aria-live="polite"></div>`;
+}
+
+function acao(obra) {
+  if (obra.local) return `<a class="botao contorno mini" href="#/manga/${encodeURIComponent(obra.local)}">Abrir</a>`;
+  if (obra.na_fila) return `<a class="selo parcial" href="#/downloads">Na fila…</a>`;
+  return `<button class="botao primario mini" data-obra="${esc(obra.id)}">Baixar</button>`;
+}
+
+function cartao(obra) {
+  return `<div class="cartao">
+    <div class="capa">${obra.capa
+      ? `<img src="${esc(obra.capa)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</div>
+    <div class="titulo">${esc(obra.titulo)}</div>
+    ${obra.tipo ? `<div class="sub">${esc(obra.tipo)}</div>` : ""}
+    <div class="acao-cartao">${acao(obra)}</div>
+  </div>`;
+}
+
+function resultado(dados) {
+  const corpo = dados.erro ? `<p class="vazio">${esc(dados.erro)}</p>`
+    : dados.obras.length ? `<div class="grade">${dados.obras.map(cartao).join("")}</div>`
+      : `<p class="vazio">Nada encontrado${termo ? ` para “${esc(termo)}”` : ""}.</p>`;
+  const paginas = `<div class="paginas-host">
+      <button class="botao contorno mini" data-passo="-1" ${pagina <= 1 ? "disabled" : ""}>← Anterior</button>
+      <span class="sub">Página ${pagina}</span>
+      <button class="botao contorno mini" data-passo="1" ${dados.obras.length ? "" : "disabled"}>Próxima →</button>
+    </div>`;
+  return corpo + paginas;
+}
+
+async function carregar(alvo) {
+  const meu = ++pedido;
+  alvo.innerHTML = esqueletoGrade();
+  let dados;
+  try {
+    dados = await api.catalogo(hostAtual, pagina, termo);
+  } catch (erro) {
+    console.error(erro);
+    dados = { obras: [], erro: "O Tobi Manga's não respondeu. Ele ainda está aberto?" };
+  }
+  if (meu === pedido && alvo.isConnected) alvo.innerHTML = resultado(dados);
+}
+
+async function baixar(botao) {
+  botao.disabled = true;
+  botao.textContent = "Iniciando…";
+  try {
+    const r = await api.baixarDoHost(hostAtual, botao.dataset.obra);
+    const aviso = document.createElement(r.ok ? "a" : "span");
+    aviso.className = r.ok ? "selo parcial" : "selo nada";
+    aviso.textContent = r.mensagem;
+    if (r.ok) aviso.href = `#/downloads/${encodeURIComponent(r.id)}`;
+    botao.replaceWith(aviso);
+  } catch (erro) {
+    console.error(erro);
+    botao.disabled = false;
+    botao.textContent = "Tentar de novo";
+  }
+}
+
+export function ligarHosts(raiz) {
+  const alvo = raiz.querySelector("#resultado-host");
+  const campo = raiz.querySelector("#busca-host");
+  raiz.querySelectorAll("[data-host]").forEach((b) => b.addEventListener("click", () => {
+    hostAtual = b.dataset.host;
+    pagina = 1;
+    raiz.querySelectorAll("[data-host]").forEach((o) => o.classList.toggle("ligado", o === b));
+    carregar(alvo);
+  }));
+  raiz.querySelector("#form-host").addEventListener("submit", (evento) => {
+    evento.preventDefault();
+    termo = campo.value.trim();
+    pagina = 1;
+    carregar(alvo);
+  });
+  alvo.addEventListener("click", (evento) => {
+    const passo = evento.target.closest("[data-passo]");
+    if (passo) {
+      pagina += Number(passo.dataset.passo);
+      carregar(alvo);
+      return;
+    }
+    const obra = evento.target.closest("[data-obra]");
+    if (obra) baixar(obra);
+  });
+  carregar(alvo);
+}

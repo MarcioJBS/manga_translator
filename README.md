@@ -50,6 +50,20 @@ Crie `tradutor/gemini_keys.txt` com uma chave da API do Gemini por linha
 (o arquivo não vai para o repositório). Para o MangaDex (favoritos e histórico),
 copie `app/mangadex_conta.exemplo.txt` para `app/mangadex_conta.txt` e preencha.
 
+### Reserva do Groq (opcional)
+
+Quando a cota diária do Gemini acaba, a tradução pode continuar pelo Groq em vez de esperar.
+Um detector local acha os textos, o `qwen3.8-27b` lê e o `gpt-oss-120b` revisa o português.
+A qualidade é um pouco inferior à do Gemini e o limite gratuito é pequeno; as páginas feitas
+assim ficam marcadas com `"motor": "groq"` em `traduzidas_ptbr/etapas/`. Para ligar:
+
+1. Crie `tradutor/groq_keys.txt` com uma chave por linha (não vai para o repositório).
+2. Baixe `detector.onnx` (168 MB, Apache-2.0) de
+   [ogkalu/comic-text-and-bubble-detector](https://huggingface.co/ogkalu/comic-text-and-bubble-detector)
+   para `tradutor/modelos/`.
+
+As páginas enviadas ao Groq saem do seu computador, assim como as enviadas ao Gemini.
+
 ## Uso
 
 Abra o **Tobi Manga's** (`ler.bat`; no futuro, o `.exe`). Tudo é feito dentro do app, em janela
@@ -57,9 +71,13 @@ própria (Edge ou Chrome):
 
 - **Biblioteca, histórico e conquistas**, página de cada mangá e leitor em página única ou
   cascata (tecla T troca entre a tradução e o original).
+- **Hosts:** o catálogo do Tsundoku, AstraToons, VegiToons e Manga Livre, com busca por nome e
+  botão para baixar a obra sem precisar copiar o link.
 - **Guia Downloads:** o botão **+** recebe o link da obra (MangaDex, AstraToons, Tsundoku, VegiToons ou Manga Livre),
   baixa os capítulos com progresso e, no MangaDex, pode traduzir no fim. Dá para
   pausar, continuar e tirar da lista (os arquivos baixados ficam).
+- **Traduzir:** na página do mangá, o botão **Traduzir** deixa escolher os capítulos que faltam;
+  o progresso e o pausar aparecem na guia Downloads. Uma tradução por vez.
 
 As páginas ficam em `capitulos_baixados/<mangá>/Cap N/originais` e `.../traduzidas_ptbr`,
 com os mesmos nomes de arquivo.

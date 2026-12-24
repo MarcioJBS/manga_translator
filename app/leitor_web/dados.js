@@ -75,6 +75,27 @@ export const api = {
     if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
     return resposta.json();
   },
+  async traduzir(id, caps) {
+    const resposta = await fetch("/api/traduzir", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tobi": "1" },
+      body: JSON.stringify({ id, caps }),
+    });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    return resposta.json();
+  },
+  hosts: () => pedir("/api/hosts"),
+  catalogo: (host, pagina, busca) =>
+    pedir(`/api/hosts/${encodeURIComponent(host)}?pagina=${pagina}&busca=${encodeURIComponent(busca)}`),
+  async baixarDoHost(host, id) {
+    const resposta = await fetch("/api/hosts/baixar", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tobi": "1" },
+      body: JSON.stringify({ host, id }),
+    });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    return resposta.json();
+  },
   novidades: () => pedir("/api/novidades"),
   async verificarNovidades() {
     const resposta = await fetch("/api/novidades/verificar", { method: "POST", headers: { "X-Tobi": "1" } });
@@ -103,6 +124,10 @@ export const api = {
 
 export function urlImagem(relativo) {
   return "/img/" + relativo.split("/").map(encodeURIComponent).join("/");
+}
+
+export function urlCapa(relativo) {   // miniatura: para capas em listas e na página da obra
+  return "/capa/" + relativo.split("/").map(encodeURIComponent).join("/");
 }
 
 export function urlPagina(mangaId, cap, pagina, idioma) {

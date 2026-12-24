@@ -5,6 +5,7 @@ estado que ele grava em app/downloads/<id>.json (ver progresso.py).
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import subprocess
@@ -27,6 +28,7 @@ IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 CAPAS = ("capa.jpg", "capa.png", "capa.webp")   # os hosts gravam a capa no formato que o site serve
 CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 MODOS = ("pt-br", "traduzir", "auto")
+FONTE_TRADUCAO = "Tradução"       # trabalho que só traduz o que já está na biblioteca
 RECENTES_MAX = 12
 CAP_MAXIMO = 1_000_000          # fim da faixa "do capítulo X em diante" no --caps
 _UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
@@ -131,6 +133,40 @@ def iniciar(manga_id: str, modo: str = "auto", a_partir: float | None = None) ->
             else f"Baixando e traduzindo “{titulo}”."}
 
 
+def _falta_traduzir(pasta_cap: Path) -> bool:
+    originais = pasta_cap / "originais"
+    return originais.is_dir() and _contar(originais) > _contar(pasta_cap / CONFIG.translated_subdir)
+
+
+def _traducao_em_curso() -> str | None:
+    """Título da obra que está sendo traduzida agora, se houver."""
+    return next((e["titulo"] for e in progresso.listar()
+                 if e.get("traduzir") and _estado_real(e) in progresso.EM_ANDAMENTO), None)
+
+
+def iniciar_traducao(pasta: str, capitulos: list[str]) -> dict:
+    """Traduz capítulos que já estão na biblioteca (botão "Traduzir" da página do mangá)."""
+    obra = (BIBLIOTECA / pasta).resolve()
+    if obra.parent != BIBLIOTECA.resolve() or not obra.is_dir():
+        return {"ok": False, "mensagem": "Não achei esse mangá na biblioteca."}
+    existentes = {c.name: c for c in obra.iterdir() if c.is_dir()}
+    escolhidos = [n for n in capitulos if n in existentes and _falta_traduzir(existentes[n])]
+    if not escolhidos:
+        return {"ok": False, "mensagem": "Escolha pelo menos um capítulo que falte traduzir."}
+    ocupado = _traducao_em_curso()
+    if ocupado:
+        return {"ok": False, "mensagem": f"Já estou traduzindo “{ocupado}”. Espere terminar ou pause."}
+    download_id = "traducao~" + hashlib.sha1(obra.name.encode("utf-8")).hexdigest()[:16]
+    progresso.limpar_pausa(download_id)
+    estado = progresso.novo(download_id, obra.name, "en", True, FONTE_TRADUCAO, obra.name)
+    progresso.escrever(download_id, {**estado, "estado": "traduzindo", "pasta": obra.name, "capitulos": [
+        {"numero": None, "nome": n, "estado": "ok", "paginas": p, "feitas": p}
+        for n, p in ((n, _contar(existentes[n] / "originais")) for n in escolhidos)]})
+    _abrir_processo(download_id, [str(RAIZ / "traduzir_app.py"), download_id, obra.name, *escolhidos])
+    log.info("Tradução iniciada: %s (%d capítulos)", obra.name, len(escolhidos))
+    return {"ok": True, "id": download_id, "mensagem": f"Traduzindo “{obra.name}”."}
+
+
 def pausar(manga_id: str) -> dict:
     """Pede a pausa; o processo para quando terminar o capítulo (ou a página, se está traduzindo)."""
     estado = progresso.ler(manga_id) if progresso.id_valido(manga_id) else None
@@ -165,6 +201,8 @@ def reiniciar(manga_id: str) -> dict:
     real = _estado_real(estado)
     if real not in ("erro", "interrompido", "pausado"):
         return {"ok": False, "mensagem": "Só dá para reiniciar um download que está parado."}
+    if estado.get("fonte") == FONTE_TRADUCAO:
+        return iniciar_traducao(estado["obra"], [c["nome"] for c in estado.get("capitulos", [])])
     a_partir = _continuar_de(estado) if real == "pausado" else None
     if "~" in manga_id:   # download de um host (AstraToons, Tsundoku…)
         codigo = manga_id.split("~", 1)[0]
@@ -193,7 +231,11 @@ def _traducao_no_disco(estado: dict) -> tuple[int, int]:
     feitas = total = 0
     if not pasta.is_dir():
         return 0, 0
+    so_estes = ({c["nome"] for c in estado.get("capitulos", [])}
+                if estado.get("fonte") == FONTE_TRADUCAO else None)
     for cap in pasta.iterdir():
+        if so_estes is not None and cap.name not in so_estes:
+            continue
         total += _contar(cap / "originais")
         feitas += _contar(cap / "traduzidas_ptbr")
     return feitas, total

@@ -21,9 +21,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
-
+import catalogo
 import fila_downloads as filas
 import memoria_mangadex as memoria
+import miniaturas
 import novidades
 from mangadex_conta import ContaMangaDex, ErroConta
 from mangadex_dl import API_BASE, API_TIMEOUT
@@ -31,6 +32,7 @@ from mangadex_dl import API_BASE, API_TIMEOUT
 RAIZ = Path(__file__).resolve().parent
 BIBLIOTECA = RAIZ.parent / "capitulos_baixados"   # compartilhada com o tradutor
 ESTATICOS = RAIZ / "leitor_web"
+MINIATURAS = RAIZ / "cache_miniaturas"
 PORTA = 8765
 IMAGENS = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 INFO_ARQUIVO = "info.json"          # opcional: título, descrição, tags, autor
@@ -46,8 +48,10 @@ _NAVEGADORES_APP = (
 
 _UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _ACAO_DOWNLOAD = re.compile(r"^/api/downloads/([^/]+)/(reiniciar|pausar|remover)$")
-_ROTAS_POST = ("/api/mangadex/baixar", "/api/downloads", "/api/novidades/verificar", "/api/novidades/baixar")
+_ROTAS_POST = ("/api/mangadex/baixar", "/api/downloads", "/api/novidades/verificar", "/api/novidades/baixar", "/api/traduzir",
+               "/api/hosts/baixar")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
+CORPO_MAXIMO = 32_768               # a lista de capítulos a traduzir é o maior pedido
 
 log = logging.getLogger("leitor")
 CONTA = ContaMangaDex()
@@ -115,6 +119,7 @@ def _capa(manga: Path, caps: list[dict]) -> str | None:
 def resumo_manga(manga: Path, com_paginas: bool = False) -> dict:
     caps = _capitulos(manga)
     info = _info(manga)
+    capa = _capa(manga, caps)   # antes de tirar as páginas, para não ler as pastas de novo
     if not com_paginas:
         caps = [{k: v for k, v in c.items() if k != "paginas"} for c in caps]
     return {
@@ -127,7 +132,7 @@ def resumo_manga(manga: Path, com_paginas: bool = False) -> dict:
         "ano": info.get("ano", ""),
         "status": info.get("status", ""),
         "mangadex_id": info.get("mangadex_id", ""),
-        "capa": _capa(manga, caps if com_paginas else _capitulos(manga)),
+        "capa": capa,
         "capitulos": caps,
     }
 
@@ -202,11 +207,21 @@ class Leitor(SimpleHTTPRequestHandler):
         try:
             if rota == "/api/mangas":
                 return self._json(listar_mangas())
+            if rota == "/api/hosts":
+                return self._json(catalogo.listar_hosts())
+            if rota.startswith("/api/hosts/"):
+                consulta = parse_qs(urlparse(self.path).query)
+                pagina = consulta.get("pagina", ["1"])[0]
+                return self._json(catalogo.buscar(rota[len("/api/hosts/"):],
+                                                  int(pagina) if pagina.isdecimal() else 1,
+                                                  consulta.get("busca", [""])[0]))
             if rota.startswith("/api/manga/"):
                 manga = manga_seguro(rota[len("/api/manga/"):])
                 if manga is None:
                     return self.send_error(HTTPStatus.NOT_FOUND, "Manga nao encontrado")
                 return self._json(resumo_manga(manga, com_paginas=True))
+            if rota.startswith("/capa/"):
+                return self._capa(rota[len("/capa/"):])
             if rota.startswith("/img/"):
                 return self._imagem(rota[len("/img/"):])
             if rota == "/api/mangadex/historico":
@@ -247,12 +262,22 @@ class Leitor(SimpleHTTPRequestHandler):
         if rota == "/api/novidades/verificar":
             return self._json(novidades.verificar_agora())
         try:
-            tamanho = min(int(self.headers.get("Content-Length", 0)), 2048)
+            tamanho = min(int(self.headers.get("Content-Length", 0)), CORPO_MAXIMO)
             corpo = json.loads(self.rfile.read(tamanho) or b"{}")
         except ValueError:
             corpo = {}
         if not isinstance(corpo, dict):
             corpo = {}
+        if rota == "/api/traduzir":
+            obra, caps = corpo.get("id"), corpo.get("caps")
+            if not isinstance(obra, str) or not isinstance(caps, list) or not all(isinstance(c, str) for c in caps):
+                return self.send_error(HTTPStatus.BAD_REQUEST, "pedido invalido")
+            return self._json(filas.iniciar_traducao(obra, caps))
+        if rota == "/api/hosts/baixar":
+            host, obra = corpo.get("host"), corpo.get("id")
+            if not isinstance(host, str) or not isinstance(obra, str):
+                return self.send_error(HTTPStatus.BAD_REQUEST, "pedido invalido")
+            return self._json(catalogo.baixar(host, obra))
         if rota == "/api/novidades/baixar":
             chave = corpo.get("chave", "")
             return self._json(novidades.baixar(chave) if isinstance(chave, str)
@@ -280,6 +305,12 @@ class Leitor(SimpleHTTPRequestHandler):
         if arquivo is None:
             return self.send_error(HTTPStatus.NOT_FOUND, "Imagem nao encontrada")
         return self._arquivo(arquivo)
+
+    def _capa(self, relativo: str) -> None:
+        arquivo = caminho_seguro(relativo)
+        if arquivo is None:
+            return self.send_error(HTTPStatus.NOT_FOUND, "Imagem nao encontrada")
+        return self._arquivo(miniaturas.gerar(arquivo, MINIATURAS))
 
     def _arquivo(self, arquivo: Path) -> None:
         corpo = arquivo.read_bytes()

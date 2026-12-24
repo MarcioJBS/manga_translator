@@ -205,8 +205,9 @@ function ligarEventos() {
   document.addEventListener("keydown", aoTeclar);
 }
 
-export async function abrirLeitor(mangaId, nomeCap, numPagina) {
+export async function abrirLeitor(mangaId, nomeCap, numPagina, aindaAtual = () => true) {
   const m = await api.manga(mangaId);
+  if (!aindaAtual()) return;   // você já saiu: não abre o leitor por cima da outra tela
   const ci = Math.max(0, m.capitulos.findIndex((c) => c.nome === nomeCap));
   const total = m.capitulos[ci]?.total || 0;
   const pagina = Math.min(Math.max(0, (numPagina || 1) - 1), Math.max(0, total - 1));

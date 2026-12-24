@@ -13,9 +13,7 @@ pulada, então dá para parar e rodar de novo.
 from __future__ import annotations
 
 import logging
-import os
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
@@ -25,6 +23,7 @@ from config_app import CONFIG
 from mangadex_dl import API_BASE, API_TIMEOUT, MangaDexDownloader
 from mangadex_info import buscar_info, salvar_info
 import progresso
+import tradutor_externo
 
 IMAGENS = (".jpg", ".jpeg", ".png", ".webp")
 IDIOMA = "en"
@@ -32,10 +31,6 @@ JA_PT = "pt-br"
 # Sem isto o MangaDex esconde obras marcadas como erotica/pornographic do feed
 CLASSIFICACOES = ["safe", "suggestive", "erotica", "pornographic"]
 PAGINA_FEED = 100
-TRADUTOR = Path(__file__).resolve().parent.parent / "tradutor" / "traduzir_pasta.py"
-
-CODIGO_PAUSA = 3   # saída do tradutor quando para a pedido (ver traduzir_pasta.py)
-
 log = logging.getLogger("serie")
 
 
@@ -80,13 +75,6 @@ def baixar_capitulo(dl: MangaDexDownloader, manga_id: str, cap_id: str,
                 shutil.copy2(p, destino / p.name)
     log.info("BAIXADO %s: %d páginas", pasta.name, len(todas))
     return pasta
-
-
-def chamar_tradutor(pasta_manga: Path, sinal_de_pausa: Path) -> int:
-    """O tradutor é outro programa: aqui só se passa a pasta do mangá (e onde olhar a pausa)."""
-    log.info("Chamando o tradutor para %s", pasta_manga.name)
-    return subprocess.call([sys.executable, "-u", str(TRADUTOR), str(pasta_manga)],
-                           env={**os.environ, "TOBI_PAUSA": str(sinal_de_pausa)})
 
 
 def main() -> None:
@@ -137,8 +125,8 @@ def main() -> None:
         if andamento.pausar_se_pedido():
             return
         andamento.etapa("traduzindo")
-        codigo = chamar_tradutor(pasta_manga, progresso.caminho_pausa(manga_id))
-        if codigo == CODIGO_PAUSA and andamento.pausar_se_pedido():
+        codigo = tradutor_externo.chamar(pasta_manga, andamento, progresso.caminho_pausa(manga_id))
+        if codigo == tradutor_externo.CODIGO_PAUSA and andamento.pausar_se_pedido():
             return
         andamento.terminar("" if codigo == 0 else f"O tradutor terminou com erro ({codigo}).")
         sys.exit(codigo)
