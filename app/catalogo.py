@@ -11,7 +11,8 @@ import ocultos
 from baixar_host import BIBLIOTECA, nome_de_pasta
 from hosts import HOSTS, Detalhe, ErroHost, Host, Obra, id_valido
 from hosts.base import eh_adulto
-from mangadex_info import STATUS_PT
+from mangadex_dl import safe_name
+from mangadex_info import CAPAS_URL, STATUS_PT
 
 PAGINA_MAXIMA = 500
 BUSCA_MAXIMA = 100      # caracteres do termo enviado ao site
@@ -27,19 +28,24 @@ def _capa(host: Host, endereco: str) -> str:
     if not endereco:
         return ""
     completo = urljoin(host.url + "/", endereco)
+    if completo.startswith(CAPAS_URL + "/"):   # o MangaDex só entrega a capa ao app (ver leitor.py)
+        obra_id, _, arquivo = completo.removeprefix(CAPAS_URL + "/").partition("/")
+        return f"/img-capa/mangadex?id={obra_id}&arq={arquivo}"
     return completo if urlparse(completo).scheme in ("http", "https") else ""
 
 
 def _cartao(host: Host, codigo: str, obra: Obra) -> dict:
-    pasta = nome_de_pasta(obra.titulo)
+    # o MangaDex é baixado pelo baixar_serie.py, que dá outro nome à pasta e usa só o UUID na fila
+    mangadex = codigo == "mangadex"
+    pasta = safe_name(obra.titulo) if mangadex else nome_de_pasta(obra.titulo)
     return {"id": obra.id, "titulo": obra.titulo, "tipo": obra.tipo, "capa": _capa(host, obra.capa),
             "local": pasta if (BIBLIOTECA / pasta).is_dir() else None,
-            "na_fila": filas.na_fila(f"{codigo}~{obra.id}")}
+            "na_fila": filas.na_fila(obra.id if mangadex else f"{codigo}~{obra.id}")}
 
 
 def _oculta(codigo: str, obra: Obra, escondidos: ocultos.Escondidos) -> bool:
     return (nome_de_pasta(obra.titulo) in escondidos.pastas or f"{codigo}~{obra.id}" in escondidos.downloads
-            or escondidos.tem_titulo(obra.titulo))
+            or (codigo == "mangadex" and obra.id in escondidos.mangadex) or escondidos.tem_titulo(obra.titulo))
 
 
 def buscar(codigo: str, pagina: int = 1, busca: str = "") -> dict:
@@ -137,8 +143,26 @@ def genero(codigo: str, chave: str, pagina: int = 1) -> dict:
     return {"obras": obras, "pagina": pagina, "erro": ""}
 
 
+def visiveis(ids: list[str], titulos: list[str]) -> list[str]:
+    """Das obras de site guardadas no navegador ("<host>~<id>"), as que ainda podem aparecer."""
+    escondidos = ocultos.escondidos(BIBLIOTECA)
+    saida = []
+    for chave, titulo in zip(ids, titulos):
+        codigo, _, obra_id = chave.partition("~")
+        if (codigo in HOSTS and obra_id and not eh_adulto(titulo)
+                and not _oculta(codigo, Obra(id=obra_id, titulo=titulo), escondidos)):
+            saida.append(chave)
+    return saida
+
+
 def baixar(codigo: str, obra_id: str) -> dict:
     host = HOSTS.get(codigo)
     if host is None:
         return {"ok": False, "mensagem": f"Host desconhecido: {codigo}"}
+    if codigo == "mangadex":   # o baixador próprio dele guarda autor, capa e entra nas Novidades
+        try:
+            abrir(codigo, obra_id)   # recusa obra adulta ou oculta
+        except ErroHost as e:
+            return {"ok": False, "mensagem": str(e)}
+        return filas.iniciar(obra_id, "pt-br")
     return filas.iniciar_host(host, obra_id)

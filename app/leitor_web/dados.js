@@ -135,6 +135,7 @@ export const api = {
     return resposta.json();
   },
   hosts: () => pedir("/api/hosts"),
+  visiveis: (obra, titulo) => pedir(comConsulta("/api/visiveis", { obra, titulo })),
   catalogo: (host, pagina, busca) =>
     pedir(`/api/hosts/${encodeURIComponent(host)}?pagina=${pagina}&busca=${encodeURIComponent(busca)}`),
   obraDoHost: (host, id) =>

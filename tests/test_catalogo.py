@@ -56,6 +56,22 @@ class HostFalso:
                                   Capitulo(2, "Capítulo 2", "https://falso.example/2")])
 
 
+class TesteVisiveis(unittest.TestCase):
+    """Favoritos e histórico guardam obras de site no navegador: ocultas e adultas não podem voltar."""
+
+    def test_devolve_so_o_que_pode_aparecer(self):
+        with tempfile.TemporaryDirectory() as pasta:
+            escondidos = catalogo.ocultos.Escondidos(frozenset({"Sumida"}), frozenset(), frozenset({"falso~b"}),
+                                                     frozenset({catalogo.ocultos._chave("Outro nome")}))
+            with mock.patch.object(catalogo, "BIBLIOTECA", Path(pasta)), \
+                    mock.patch.object(catalogo, "HOSTS", {"falso": HostFalso()}), \
+                    mock.patch.object(catalogo.ocultos, "escondidos", return_value=escondidos):
+                ids = ["falso~a", "falso~b", "falso~c", "falso~d", "nada~e", "sem-separador", "falso~f"]
+                titulos = ["Visível", "Baixada oculta", "Sumida", "Outro nome", "Host que não existe", "x",
+                           "Hentai da noite"]
+                self.assertEqual(catalogo.visiveis(ids, titulos), ["falso~a"])
+
+
 class TesteCatalogo(unittest.TestCase):
     def setUp(self):
         pasta = tempfile.TemporaryDirectory()

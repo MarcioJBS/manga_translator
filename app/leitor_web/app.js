@@ -1,6 +1,6 @@
 // Rotas pelo endereço (#/...): Início (hosts), Biblioteca, Histórico, mangá e leitor.
 import { api, esc } from "./dados.js";
-import { abrirLeitor, fecharLeitor } from "./ler.js";
+import { abrirLeitor, abrirLeitorSite, fecharLeitor } from "./ler.js";
 import { debounce } from "./debounce.js";
 import { esqueletoTela } from "./esqueleto.js";
 import { ligarPaginas } from "./paginas.js";
@@ -10,7 +10,6 @@ import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
 import { ligarHosts, telaHosts } from "./hosts.js";
 import { ligarObraHost, telaObraHost } from "./obra_host.js";
-import { ligarOnline, telaOnline } from "./online.js";
 import { ligarGenero, telaGenero } from "./genero.js";
 import { acompanharNovidades, ligarNovidades, telaNovidades } from "./novidades.js";
 import { contadorDeCliques, ligarOcultos, telaOcultos } from "./ocultos.js";
@@ -50,6 +49,7 @@ async function mostrar() {
   const rota = location.hash;
   const meu = ++vez;
   clearTimeout(relogioEsqueleto);
+  conteudo.onclick = null;   // o ouvinte da página de site não vale para as outras telas
   const pintar = (html) => {
     if (meu !== vez) return false;
     clearTimeout(relogioEsqueleto);
@@ -62,12 +62,16 @@ async function mostrar() {
       await abrirLeitor(args[0], args[1], Number(args[2]), () => meu === vez);
       return;
     }
+    if (nome === "online") {   // o mesmo leitor, com as páginas vindas do site
+      await abrirLeitorSite(args[0], args[1], Number(args[2]), Number(args[3]), () => meu === vez);
+      return;
+    }
     fecharLeitor();
-    const doSite = ["obra", "genero", "online"].includes(nome);   // telas abertas a partir do Início
+    const doSite = ["obra", "genero"].includes(nome);   // telas abertas a partir do Início
   marcarMenu(nome === "hosts" || doSite ? "inicio" : nome);
   document.getElementById("voltar").hidden = !doSite;
     const filtro = busca.value.trim();
-    busca.hidden = ["inicio", "hosts", "obra", "genero", "online"].includes(nome);   // o Início tem a própria busca (consulta o site)
+    busca.hidden = ["inicio", "hosts", "obra", "genero"].includes(nome);   // o Início tem a própria busca (consulta o site)
     if (rota !== rotaDesenhada) {
       relogioEsqueleto = setTimeout(() => mostrarEsqueleto(nome), ATRASO_ESQUELETO_MS);
     }
@@ -77,11 +81,12 @@ async function mostrar() {
       };
       await desenhar();
     } else if (nome === "obra") {
-      if (pintar(await telaObraHost(args[0], args[1]))) ligarObraHost(conteudo, args[0]);
+      const desenhar = async () => {
+        if (pintar(await telaObraHost(args[0], args[1]))) ligarObraHost(conteudo, args[0], args[1], desenhar);
+      };
+      await desenhar();
     } else if (nome === "genero") {
       if (pintar(await telaGenero(...args))) ligarGenero(conteudo, args[0]);
-    } else if (nome === "online") {
-      if (pintar(await telaOnline(...args))) ligarOnline(conteudo);
     } else if (nome === "biblioteca") {
       const desenhar = async () => {
         const aberto = conteudo.querySelector(".filtros")?.open;

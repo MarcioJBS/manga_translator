@@ -170,17 +170,7 @@ a.botao { display: inline-block; }
   background: var(--painel); border: 1px solid var(--borda-2); border-radius: var(--raio); padding: 11px 14px; }
 .cap:hover { background: var(--superficie); border-color: var(--borda); }
 .cap.lido { opacity: .6; }
-/* capítulo de obra ainda não baixada: abre a leitura direto do site */
-.cap-site { padding: 11px 14px; border: 1px solid var(--borda); border-radius: var(--raio); font-weight: 600; }
-.cap-site:hover { background: var(--superficie); border-color: var(--ciano); }
 a.tag:hover { border-color: var(--ciano); color: var(--ciano); }
-.online { display: flex; flex-direction: column; align-items: center; }
-.online img { display: block; max-width: min(100%, 900px); height: auto; }
-.online img:not(.pronta) { width: min(100%, 900px); min-height: 70vh; background: var(--superficie); }
-.online-barra { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin: 14px 0; }
-.online-barra select { background: var(--superficie); border: 1px solid var(--borda); color: var(--texto);
-  border-radius: var(--raio); padding: 7px 10px; }
-.online-barra .apagada { opacity: .4; pointer-events: none; }
 .cap { position: relative; }
 .cap a.nome::after { content: ""; position: absolute; inset: 0; } /* a linha inteira abre o capítulo */
 .cap .olho { color: var(--apagado); position: relative; z-index: 1; background: none; border: 0; padding: 0; font-size: 15px; }
@@ -200,6 +190,8 @@ a.tag:hover { border-color: var(--ciano); color: var(--ciano); }
 .palco { flex: 1; min-width: 0; overflow: auto; position: relative; display: flex; flex-direction: column; align-items: center; }
 .leitor-topo { position: sticky; top: 0; z-index: 2; width: 100%; display: flex; align-items: center; gap: 12px;
   padding: 8px 14px; background: rgba(5, 7, 26, .85); backdrop-filter: blur(6px); border-bottom: 1px solid var(--borda-2); font-size: 14px; }
+.leitor-topo { transition: transform .35s ease, opacity .35s ease; }
+.leitor.topo-oculto .leitor-topo:not(:has(:focus-visible)) { transform: translateY(-100%); opacity: 0; }
 .leitor-topo .titulo { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .leitor-topo .titulo small { color: var(--apagado); font-weight: 400; margin-left: 8px; }
 .leitor-topo .espaco { flex: 1; }
@@ -209,6 +201,8 @@ a.tag:hover { border-color: var(--ciano); color: var(--ciano); }
 .ajuste-largura img { width: min(100%, 980px); height: auto; }
 .ajuste-altura img { height: calc(100vh - 60px); width: auto; max-width: 100%; object-fit: contain; }
 .ajuste-original img { max-width: none; }
+.paginas-leitor img { cursor: pointer; }   /* clicar avança */
+.paginas-leitor.do-site img:not(.pronta) { width: min(100%, 900px); min-height: 70vh; background: var(--superficie); }
 .cascata img { margin: 0; }
 .cascata.com-espaco img { margin-bottom: 6px; }
 .aviso-pagina { font-size: 12px; color: #1a0016; background: var(--magenta); padding: 3px 10px; border-radius: 4px; margin: 6px 0; }
@@ -258,6 +252,20 @@ a.tag:hover { border-color: var(--ciano); color: var(--ciano); }
 /* ---------- seguidos no MangaDex ---------- */
 .titulo-tela { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .titulo-tela h2.secao { margin-top: 0; }
+/* menu de sites do Início: o título "Host" abre a lista */
+.menu-host { position: relative; }
+.menu-host h2.secao button { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.lista-host { position: absolute; right: 0; top: 100%; z-index: 3; min-width: 190px; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px; background: var(--superficie); border: 1px solid var(--borda);
+  border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  opacity: 0; visibility: hidden; transform: translateY(-8px);
+  transition: opacity .2s ease, transform .2s ease, visibility .2s; }
+.menu-host.aberto .lista-host { opacity: 1; visibility: visible; transform: none; }
+.lista-host button { background: none; border: 0; border-radius: 8px; padding: 9px 12px; text-align: left;
+  color: var(--apagado); font-size: 14px; cursor: pointer; }
+.lista-host button:hover { color: var(--texto); background: rgba(34, 211, 238, .08); }
+.lista-host button.ligado { color: var(--ciano); background: rgba(34, 211, 238, .12); }
+.linhas + .titulo-tela { margin-top: 30px; }  /* "Biblioteca" logo abaixo do "Continuar lendo" */
 .botao.mini { padding: 6px 12px; font-size: 13px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 20px; }
 .chip { background: var(--superficie); border: 1px solid var(--borda); color: var(--apagado);

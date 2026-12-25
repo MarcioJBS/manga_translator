@@ -5,6 +5,7 @@ import { esqueletoGrade, esqueletoLinhas } from "./esqueleto.js";
 import { filtrarPor, htmlFiltros, htmlRecomendacoes, parametrosFiltros, temFiltro } from "./extras.js";
 import { htmlPaginas, ligarPaginas, paginaAtual, POR_PAGINA } from "./paginas.js";
 import { abrirMenuLista, listas } from "./listas.js";
+import { ehSite, linkSite, sitesVisiveis } from "./sites.js";
 
 const linkLer = (id, cap, pagina = 0) =>
   `#/ler/${encodeURIComponent(id)}/${encodeURIComponent(cap)}/${pagina + 1}`;
@@ -37,6 +38,21 @@ function cartao(m) {
   </div>`;
 }
 
+// Obra de site guardada numa lista: abre a página dela no site.
+function cartaoSite(s) {
+  return `<div class="cartao">
+    <a class="cartao-link" href="${linkSite(s.id)}">
+      <div class="capa">${s.capa ? `<img src="${esc(s.capa)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</div>
+      <div class="titulo">${esc(s.titulo)}</div>
+    </a>
+    <div class="sub-linha">
+      <div class="sub">No ${esc(s.host)}</div>
+      <button type="button" class="pontos" data-menu="${esc(s.id)}" aria-haspopup="dialog" aria-expanded="false"
+        title="Adicionar a uma lista" aria-label="Adicionar ${esc(s.titulo)} a uma lista">•••</button>
+    </div>
+  </div>`;
+}
+
 async function ocultar(botao, aoOcultar) {
   const titulo = botao.closest(".cartao").querySelector(".titulo").textContent;
   const sim = await confirmar({
@@ -57,12 +73,16 @@ async function ocultar(botao, aoOcultar) {
 
 export function ligarCartoes(raiz, aoMudar, aoOcultar) {
   raiz.querySelectorAll("[data-menu]").forEach((b) =>
-    b.addEventListener("click", () => abrirMenuLista(b, b.dataset.menu, aoMudar, () => ocultar(b, aoOcultar))));
+    b.addEventListener("click", () => abrirMenuLista(b, b.dataset.menu, aoMudar,
+      ehSite(b.dataset.menu) ? undefined : () => ocultar(b, aoOcultar))));   // ocultar é da pasta baixada
 }
 
 function linhaHistorico(m, h) {
-  return `<a class="linha" href="${linkLer(m.id, h.cap, h.pagina)}">
-    ${m.capa ? `<img src="${urlCapa(m.capa)}" alt="" loading="lazy">` : ""}
+  const site = ehSite(m.id);   // lido direto do site: volta para a página da obra
+  const imagem = !m.capa ? "" : `<img src="${site ? esc(m.capa) : urlCapa(m.capa)}" alt="" loading="lazy"
+    referrerpolicy="no-referrer">`;
+  return `<a class="linha" href="${site ? linkSite(m.id) : linkLer(m.id, h.cap, h.pagina)}">
+    ${imagem}
     <div class="meio">
       <div class="titulo">${esc(m.titulo)}</div>
       <div class="sub">${esc(h.cap)} · página <span class="num">${h.pagina + 1}/${h.total}</span></div>
@@ -77,12 +97,12 @@ const LOTE_DE_IDS = 100;   // o máximo de itens que o servidor devolve de uma v
 // Os mangás lidos no app, do mais recente ao mais antigo. Pede em lotes para não deixar nenhum de fora.
 async function comHistorico(busca) {
   const hist = historico.todos();
-  const ids = Object.keys(hist);
+  const ids = Object.keys(hist).filter((id) => !ehSite(id));
   const lotes = Array.from({ length: Math.ceil(ids.length / LOTE_DE_IDS) },
     (_, i) => ids.slice(i * LOTE_DE_IDS, (i + 1) * LOTE_DE_IDS));
-  const respostas = await Promise.all(lotes.map((id) =>
-    api.paginaMangas({ pagina: 1, por_pagina: LOTE_DE_IDS, busca, id })));
-  return respostas.flatMap((r) => r.itens)
+  const [sites, ...respostas] = await Promise.all([sitesVisiveis(Object.keys(hist), busca), ...lotes.map((id) =>
+    api.paginaMangas({ pagina: 1, por_pagina: LOTE_DE_IDS, busca, id }))]);
+  return [...respostas.flatMap((r) => r.itens), ...sites]
     .map((m) => ({ m, h: hist[m.id] })).sort((a, b) => b.h.quando - a.h.quando);
 }
 
@@ -114,15 +134,16 @@ async function abaTodos(busca) {
 }
 
 async function abaLista(lista, busca) {
-  const ids = lista.mangas;   // sem ids o servidor devolveria todos: nem pergunta
-  const dados = ids.length
-    ? await api.paginaMangas({ pagina: paginaAtual("biblioteca", JSON.stringify([busca, lista.id])),
+  const ids = lista.mangas.filter((id) => !ehSite(id));   // sem ids o servidor devolveria todos: nem pergunta
+  const [dados, sites] = await Promise.all([ids.length
+    ? api.paginaMangas({ pagina: paginaAtual("biblioteca", JSON.stringify([busca, lista.id])),
       por_pagina: POR_PAGINA, busca, id: ids })
-    : { itens: [], paginas: 1 };
-  if (dados.itens.length) {
-    return { corpo: `<div class="grade">${dados.itens.map(cartao).join("")}</div>${htmlPaginas("biblioteca", dados)}` };
+    : { itens: [], paginas: 1 }, sitesVisiveis(lista.mangas, busca)]);
+  const cartoes = [...((dados.pagina ?? 1) === 1 ? sites.map(cartaoSite) : []), ...dados.itens.map(cartao)];
+  if (cartoes.length) {
+    return { corpo: `<div class="grade">${cartoes.join("")}</div>${htmlPaginas("biblioteca", dados)}` };
   }
-  return { corpo: `<p class="vazio">${busca && ids.length ? `Nada encontrado para “${esc(busca)}”.`
+  return { corpo: `<p class="vazio">${busca && lista.mangas.length ? `Nada encontrado para “${esc(busca)}”.`
     : "Nenhum mangá nesta lista. Use os três pontos embaixo da capa."}</p>` };
 }
 

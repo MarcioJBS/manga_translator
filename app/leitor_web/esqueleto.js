@@ -39,7 +39,6 @@ const TELAS = {
   downloads: () => titulo + esqueletoLinhas(),
   manga: esqueletoObra,
   obra: esqueletoObra,
-  online: esqueletoObra,
   conquistas: esqueletoConquistas,
 };
 

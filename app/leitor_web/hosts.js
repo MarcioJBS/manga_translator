@@ -13,23 +13,27 @@ let pedido = 0;   // só o pedido mais recente desenha o resultado
 export async function telaHosts() {
   const hosts = await api.hosts();
   if (!hosts.some((h) => h.codigo === hostAtual)) hostAtual = hosts[0]?.codigo || "";
-  const chips = hosts.map((h) =>
-    `<button class="chip ${h.codigo === hostAtual ? "ligado" : ""}" data-host="${esc(h.codigo)}">${esc(h.nome)}</button>`)
+  const opcoes = hosts.map((h) =>
+    `<button type="button" class="${h.codigo === hostAtual ? "ligado" : ""}" data-host="${esc(h.codigo)}">${esc(h.nome)}</button>`)
     .join("");
-  return `<div class="titulo-tela"><h2 class="secao">Início</h2></div>
-    <div class="chips">${chips}</div>
+  const nome = hosts.find((h) => h.codigo === hostAtual)?.nome || "";
+  return `<div class="titulo-tela"><h2 class="secao">Início</h2>
+      <div class="menu-host">
+        <h2 class="secao"><button type="button" id="abrir-hosts" aria-expanded="false" aria-controls="lista-hosts">Host</button></h2>
+        <div class="lista-host" id="lista-hosts">${opcoes}</div>
+      </div></div>
     <form class="busca-host" id="form-host" role="search">
       <input class="campo" id="busca-host" type="search" value="${esc(termo)}" autocomplete="off"
-        placeholder="Buscar neste site…" aria-label="Buscar neste site">
+        placeholder="Buscar no ${esc(nome)}…" aria-label="Buscar no ${esc(nome)}">
       <button type="submit" class="botao primario">Buscar</button>
     </form>
     <div id="resultado-host" aria-live="polite"></div>`;
 }
 
-export function acao(obra) {
+export function acao(obra, botao = "primario mini") {
   if (obra.local) return `<a class="botao contorno mini" href="#/manga/${encodeURIComponent(obra.local)}">Abrir</a>`;
   if (obra.na_fila) return `<a class="selo parcial" href="#/downloads">Na fila…</a>`;
-  return `<button class="botao primario mini" data-obra="${esc(obra.id)}">Baixar</button>`;
+  return `<button class="botao ${botao}" data-obra="${esc(obra.id)}">Baixar</button>`;
 }
 
 export const imagemDoHost = (obra) => (obra.capa
@@ -107,10 +111,29 @@ export function ligarHosts(raiz) {
     if (!novo || novo.length >= LETRAS_MINIMO) buscarNoSite();
   }, ESPERA_BUSCA_MS);
   campo.addEventListener("input", aoDigitar);
+  const menu = raiz.querySelector(".menu-host");
+  const botaoMenu = raiz.querySelector("#abrir-hosts");
+  const abrirMenu = (aberto) => {
+    menu.classList.toggle("aberto", aberto);
+    botaoMenu.setAttribute("aria-expanded", String(aberto));
+  };
+  botaoMenu.addEventListener("click", () => abrirMenu(!menu.classList.contains("aberto")));
+  // clicar fora (ou sair com Tab) tira o foco do menu: fecha
+  menu.addEventListener("focusout", (evento) => {
+    if (!menu.contains(evento.relatedTarget)) abrirMenu(false);
+  });
+  menu.addEventListener("keydown", (evento) => {
+    if (evento.key !== "Escape") return;
+    abrirMenu(false);
+    botaoMenu.focus();
+  });
   raiz.querySelectorAll("[data-host]").forEach((b) => b.addEventListener("click", () => {
     hostAtual = b.dataset.host;
     pagina = 1;
     raiz.querySelectorAll("[data-host]").forEach((o) => o.classList.toggle("ligado", o === b));
+    campo.placeholder = `Buscar no ${b.textContent}…`;
+    campo.setAttribute("aria-label", `Buscar no ${b.textContent}`);
+    abrirMenu(false);
     carregar(alvo);
   }));
   raiz.querySelector("#form-host").addEventListener("submit", (evento) => {

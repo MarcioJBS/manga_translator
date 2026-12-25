@@ -29,6 +29,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 import catalogo
 import cdn
 import fila_downloads as filas
+from hosts import HOSTS
 import memoria_mangadex as memoria
 import miniaturas
 import novidades
@@ -386,6 +387,13 @@ class Leitor(SimpleHTTPRequestHandler):
     def log_message(self, formato, *args):  # sem uma linha por imagem no terminal
         log.debug(formato, *args)
 
+    def _capa_mangadex(self, consulta: dict) -> None:
+        achada = HOSTS["mangadex"].capa(consulta.get("id", [""])[0], consulta.get("arq", [""])[0])
+        if achada is None:
+            return self.send_error(HTTPStatus.NOT_FOUND, "Capa indisponivel")
+        conteudo, tipo = achada
+        self._enviar(conteudo, tipo, {"Cache-Control": "max-age=86400", "X-Content-Type-Options": "nosniff"})
+
     def _imagem_online(self, codigo: str, consulta: dict) -> None:
         achada = online.imagem(codigo, consulta.get("id", [""])[0],
                                _inteiro(consulta, "cap"), _inteiro(consulta, "n"))
@@ -414,6 +422,8 @@ class Leitor(SimpleHTTPRequestHandler):
                 return self._json(mangas_para_ocultar())
             if rota == "/api/hosts":
                 return self._json(catalogo.listar_hosts())
+            if rota == "/api/visiveis":
+                return self._json(catalogo.visiveis(consulta.get("obra", []), consulta.get("titulo", [])))
             if rota.startswith("/api/obra-host/"):
                 return self._json(catalogo.detalhes(rota[len("/api/obra-host/"):],
                                                     consulta.get("id", [""])[0]))
@@ -424,6 +434,8 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota.startswith("/api/online/"):
                 return self._json(online.capitulo(rota[len("/api/online/"):], consulta.get("id", [""])[0],
                                                   _inteiro(consulta, "cap")))
+            if rota == "/img-capa/mangadex":
+                return self._capa_mangadex(consulta)
             if rota.startswith("/img-online/"):
                 return self._imagem_online(rota[len("/img-online/"):], consulta)
             if rota.startswith("/api/hosts/"):

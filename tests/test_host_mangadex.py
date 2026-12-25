@@ -1,0 +1,57 @@
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+
+from hosts import HOSTS, ErroHost  # noqa: E402
+
+UUID = "11111111-2222-3333-4444-555555555555"
+TAG = "99999999-2222-3333-4444-555555555555"
+
+
+def obra(classificacao="safe"):
+    return {"id": UUID, "relationships": [{"type": "cover_art", "attributes": {"fileName": "a.jpg"}}],
+            "attributes": {"title": {"en": "Obra"}, "contentRating": classificacao, "status": "ongoing",
+                           "tags": [{"id": TAG, "attributes": {"name": {"en": "Action"}}}]}}
+
+
+def capitulo(ident, numero, **extra):
+    return {"id": ident, "attributes": {"chapter": numero, "pages": 10, **extra}}
+
+
+class TesteHostMangaDex(unittest.TestCase):
+    def setUp(self):
+        self.host = HOSTS["mangadex"]
+
+    def api(self, respostas):
+        return mock.patch.object(self.host, "_api", side_effect=respostas)
+
+    def test_lista_so_o_que_nao_e_adulto(self):
+        with self.api([{"data": [obra(), obra("erotica")]}]):
+            obras = self.host.listar()
+        self.assertEqual([o.titulo for o in obras], ["Obra"])
+        self.assertIn(f"/{UUID}/a.jpg", obras[0].capa)
+
+    def test_detalhe_traz_um_capitulo_por_numero_em_ordem(self):
+        feed = {"total": 4, "data": [capitulo("b", "2"), capitulo("a", "1"), capitulo("c", "1"),
+                                     capitulo("d", "3", externalUrl="https://x")]}
+        with self.api([{"data": obra()}, feed]):
+            d = self.host.detalhes(UUID)
+        self.assertEqual([c.nome for c in d.capitulos], ["Capítulo 1", "Capítulo 2"])
+        self.assertEqual(d.chaves, {"Ação": TAG})
+
+    def test_capa_so_de_endereco_valido(self):
+        with mock.patch.object(self.host.sessao, "get") as pedido:
+            self.assertIsNone(self.host.capa(UUID, "../segredo"))
+            self.assertIsNone(self.host.capa("x", "a.jpg.512.jpg"))
+        pedido.assert_not_called()
+
+    def test_recusa_obra_adulta(self):
+        with self.api([{"data": obra("pornographic")}]), self.assertRaises(ErroHost):
+            self.host.detalhes(UUID)
+
+
+if __name__ == "__main__":
+    unittest.main()
