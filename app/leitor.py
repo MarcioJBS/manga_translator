@@ -393,6 +393,9 @@ class Leitor(SimpleHTTPRequestHandler):
                 return self._json(mangas_para_ocultar())
             if rota == "/api/hosts":
                 return self._json(catalogo.listar_hosts())
+            if rota.startswith("/api/obra-host/"):
+                return self._json(catalogo.detalhes(rota[len("/api/obra-host/"):],
+                                                    consulta.get("id", [""])[0]))
             if rota.startswith("/api/hosts/"):
                 pagina = consulta.get("pagina", ["1"])[0]
                 return self._json(catalogo.buscar(rota[len("/api/hosts/"):],

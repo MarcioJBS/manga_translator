@@ -138,6 +138,8 @@ export const api = {
   hosts: () => pedir("/api/hosts"),
   catalogo: (host, pagina, busca) =>
     pedir(`/api/hosts/${encodeURIComponent(host)}?pagina=${pagina}&busca=${encodeURIComponent(busca)}`),
+  obraDoHost: (host, id) =>
+    pedir(`/api/obra-host/${encodeURIComponent(host)}?id=${encodeURIComponent(id)}`),
   async baixarDoHost(host, id) {
     const resposta = await fetch("/api/hosts/baixar", {
       method: "POST",

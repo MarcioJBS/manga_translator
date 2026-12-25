@@ -148,6 +148,8 @@ a.botao { display: inline-block; }
   background: var(--painel); border: 1px solid var(--borda-2); border-radius: var(--raio); padding: 11px 14px; }
 .cap:hover { background: var(--superficie); border-color: var(--borda); }
 .cap.lido { opacity: .6; }
+/* capítulo de obra ainda não baixada: só o nome, sem clique */
+.cap-site { padding: 11px 14px; border: 1px solid var(--borda); border-radius: var(--raio); font-weight: 600; }
 .cap { position: relative; }
 .cap a.nome::after { content: ""; position: absolute; inset: 0; } /* a linha inteira abre o capítulo */
 .cap .olho { color: var(--apagado); position: relative; z-index: 1; background: none; border: 0; padding: 0; font-size: 15px; }

@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import logging
-from urllib.parse import urljoin, urlparse
+from urllib.parse import unquote, urljoin, urlparse
 
 import fila_downloads as filas
 import ocultos
 from baixar_host import BIBLIOTECA, nome_de_pasta
-from hosts import HOSTS, ErroHost, Host, Obra
+from hosts import HOSTS, ErroHost, Host, Obra, id_valido
 from hosts.base import eh_adulto
+from mangadex_info import STATUS_PT
 
 PAGINA_MAXIMA = 500
 BUSCA_MAXIMA = 100      # caracteres do termo enviado ao site
@@ -57,6 +58,28 @@ def buscar(codigo: str, pagina: int = 1, busca: str = "") -> dict:
         log.exception("Catálogo de %s ilegível", codigo)
         return {**vazio, "erro": f"Não consegui ler o catálogo desse site: {e}"}
     return {"obras": cartoes, "pagina": pagina, "erro": ""}
+
+
+def detalhes(codigo: str, obra_id: str) -> dict:
+    """A página de uma obra do host: dados e nomes dos capítulos. Falha vira mensagem em "erro"."""
+    host = HOSTS.get(codigo)
+    if host is None:
+        return {"erro": f"Host desconhecido: {codigo}"}
+    decodificado = unquote(obra_id)   # o id entra no endereço pedido ao site, que decodifica %2e e %2f
+    if not id_valido(obra_id) or decodificado in (".", "..") or "/" in decodificado:
+        return {"erro": "Esse endereço de obra não parece válido."}
+    try:
+        d = host.detalhes(obra_id)
+        obra = Obra(id=obra_id, titulo=d.titulo, capa=d.capa)
+        if eh_adulto(d.titulo, *d.tags) or _oculta(codigo, obra, ocultos.escondidos(BIBLIOTECA)):
+            return {"erro": "Essa obra não está disponível."}
+        return {**_cartao(host, codigo, obra), "host": host.nome, "descricao": d.descricao,
+                "tags": d.tags, "status": STATUS_PT.get(d.status.lower(), d.status), "capitulos": [c.nome for c in d.capitulos], "erro": ""}
+    except ErroHost as e:
+        return {"erro": str(e)}
+    except (AttributeError, KeyError, TypeError, ValueError) as e:   # o site mudou o formato
+        log.exception("Obra %s de %s ilegível", obra_id, codigo)
+        return {"erro": f"Não consegui ler a página dessa obra: {e}"}
 
 
 def baixar(codigo: str, obra_id: str) -> dict:

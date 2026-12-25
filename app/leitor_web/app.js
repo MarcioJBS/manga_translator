@@ -9,6 +9,7 @@ import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
 import { ligarHosts, telaHosts } from "./hosts.js";
+import { ligarObraHost, telaObraHost } from "./obra_host.js";
 import { acompanharNovidades, ligarNovidades, telaNovidades } from "./novidades.js";
 import { contadorDeCliques, ligarOcultos, telaOcultos } from "./ocultos.js";
 
@@ -60,9 +61,9 @@ async function mostrar() {
       return;
     }
     fecharLeitor();
-    marcarMenu(nome === "hosts" ? "inicio" : nome);
+    marcarMenu(nome === "hosts" || nome === "obra" ? "inicio" : nome);
     const filtro = busca.value.trim();
-    busca.hidden = nome === "inicio" || nome === "hosts";   // o Início tem a própria busca (consulta o site)
+    busca.hidden = ["inicio", "hosts", "obra"].includes(nome);   // o Início tem a própria busca (consulta o site)
     if (rota !== rotaDesenhada) {
       relogioEsqueleto = setTimeout(() => mostrarEsqueleto(nome), ATRASO_ESQUELETO_MS);
     }
@@ -71,6 +72,8 @@ async function mostrar() {
         if (pintar(await telaManga(args[0]))) ligarManga(conteudo, args[0], desenhar);
       };
       await desenhar();
+    } else if (nome === "obra") {
+      if (pintar(await telaObraHost(args[0], args[1]))) ligarObraHost(conteudo, args[0]);
     } else if (nome === "biblioteca") {
       const desenhar = async () => {
         const aberto = conteudo.querySelector(".filtros")?.open;

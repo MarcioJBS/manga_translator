@@ -26,18 +26,27 @@ export async function telaHosts() {
     <div id="resultado-host" aria-live="polite"></div>`;
 }
 
-function acao(obra) {
+export function acao(obra) {
   if (obra.local) return `<a class="botao contorno mini" href="#/manga/${encodeURIComponent(obra.local)}">Abrir</a>`;
   if (obra.na_fila) return `<a class="selo parcial" href="#/downloads">Na fila…</a>`;
   return `<button class="botao primario mini" data-obra="${esc(obra.id)}">Baixar</button>`;
 }
 
+export const imagemDoHost = (obra) => (obra.capa
+  ? `<img src="${esc(obra.capa)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : "");
+
+// Baixada abre a página local; as outras, a página montada com o que o site informa.
+export const linkDaObra = (host, obra) => (obra.local
+  ? `#/manga/${encodeURIComponent(obra.local)}`
+  : `#/obra/${encodeURIComponent(host)}/${encodeURIComponent(obra.id)}`);
+
 function cartao(obra) {
   return `<div class="cartao">
-    <div class="capa">${obra.capa
-      ? `<img src="${esc(obra.capa)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</div>
-    <div class="titulo">${esc(obra.titulo)}</div>
-    ${obra.tipo ? `<div class="sub">${esc(obra.tipo)}</div>` : ""}
+    <a class="cartao-link" href="${linkDaObra(hostAtual, obra)}">
+      <div class="capa">${imagemDoHost(obra)}</div>
+      <div class="titulo">${esc(obra.titulo)}</div>
+      ${obra.tipo ? `<div class="sub">${esc(obra.tipo)}</div>` : ""}
+    </a>
     <div class="acao-cartao">${acao(obra)}</div>
   </div>`;
 }
@@ -67,11 +76,11 @@ async function carregar(alvo) {
   if (meu === pedido && alvo.isConnected) alvo.innerHTML = resultado(dados);
 }
 
-async function baixar(botao) {
+export async function baixar(botao, host) {
   botao.disabled = true;
   botao.textContent = "Iniciando…";
   try {
-    const r = await api.baixarDoHost(hostAtual, botao.dataset.obra);
+    const r = await api.baixarDoHost(host, botao.dataset.obra);
     const aviso = document.createElement(r.ok ? "a" : "span");
     aviso.className = r.ok ? "selo parcial" : "selo nada";
     aviso.textContent = r.mensagem;
@@ -117,7 +126,7 @@ export function ligarHosts(raiz) {
       return;
     }
     const obra = evento.target.closest("[data-obra]");
-    if (obra) baixar(obra);
+    if (obra) baixar(obra, hostAtual);
   });
   carregar(alvo);
 }

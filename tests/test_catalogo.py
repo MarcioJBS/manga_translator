@@ -2,13 +2,14 @@
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 
 import catalogo
-from hosts import ErroHost, Obra
+from hosts import Capitulo, Detalhe, ErroHost, Obra
 
 
 class HostFalso:
@@ -24,6 +25,15 @@ class HostFalso:
         if self.erro:
             raise ErroHost(self.erro)
         return self.obras
+
+    def detalhes(self, obra_id):
+        self.pedidos.append(obra_id)
+        if self.erro:
+            raise ErroHost(self.erro)
+        return Detalhe(id=obra_id, titulo="Heroi", capa="/capa.jpg", descricao="Sinopse.", tags=["Ação"],
+                       status="Ongoing",
+                       capitulos=[Capitulo(1, "Capítulo 1", "https://falso.example/1"),
+                                  Capitulo(2, "Capítulo 2", "https://falso.example/2")])
 
 
 class TesteCatalogo(unittest.TestCase):
@@ -75,6 +85,46 @@ class TesteCatalogo(unittest.TestCase):
         with mock.patch.object(catalogo.filas, "iniciar_host", return_value={"ok": True}) as iniciar:
             self.assertEqual(catalogo.baixar("falso", "heroi"), {"ok": True})
         iniciar.assert_called_once_with(host, "heroi")
+
+    def test_pagina_da_obra_traz_dados_e_capitulos_sem_os_enderecos(self):
+        (self.biblioteca / "Heroi").mkdir()
+        self.usar(HostFalso())
+        r = catalogo.detalhes("falso", "heroi")
+        self.assertEqual((r["titulo"], r["descricao"], r["tags"], r["status"], r["erro"]),
+                         ("Heroi", "Sinopse.", ["Ação"], "Em andamento", ""))
+        self.assertEqual(r["capa"], "https://falso.example/capa.jpg")
+        self.assertEqual(r["capitulos"], ["Capítulo 1", "Capítulo 2"])
+        self.assertEqual((r["local"], r["na_fila"], r["host"]), ("Heroi", False, "Falso"))
+
+    def test_pagina_da_obra_recusa_endereco_estranho_sem_consultar_o_site(self):
+        host = self.usar(HostFalso())
+        for ruim in ("", "../admin", "a/b", "x?y=1", "%2e%2e", "a%2fb"):
+            self.assertTrue(catalogo.detalhes("falso", ruim)["erro"], ruim)
+        self.assertEqual(host.pedidos, [])
+        self.assertIn("desconhecido", catalogo.detalhes("nada", "heroi")["erro"])
+
+    def test_pagina_da_obra_mostra_o_erro_do_site(self):
+        self.usar(HostFalso(erro="Falso não respondeu."))
+        self.assertEqual(catalogo.detalhes("falso", "heroi")["erro"], "Falso não respondeu.")
+
+    def test_pagina_de_obra_adulta_ou_oculta_nao_abre(self):
+        self.usar(HostFalso())
+        with mock.patch.object(catalogo, "eh_adulto", return_value=True):
+            r = catalogo.detalhes("falso", "heroi")
+        self.assertTrue(r["erro"])
+        self.assertNotIn("titulo", r)
+        with mock.patch.object(catalogo, "_oculta", return_value=True):
+            r = catalogo.detalhes("falso", "heroi")
+        self.assertTrue(r["erro"])
+        self.assertNotIn("titulo", r)
+
+    def test_pagina_de_obra_com_genero_adulto_nao_abre(self):
+        host = self.usar(HostFalso())
+        d = host.detalhes("heroi")
+        with mock.patch.object(host, "detalhes", return_value=replace(d, tags=["Ação", "Adulto"])):
+            r = catalogo.detalhes("falso", "heroi")
+        self.assertTrue(r["erro"])
+        self.assertNotIn("titulo", r)
 
 
 if __name__ == "__main__":
