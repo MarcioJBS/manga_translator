@@ -213,9 +213,7 @@ busca.addEventListener("keydown", (evento) => {
 // A aba escondida: 5 cliques seguidos no nome do app (ele não aparece no menu).
 const cliqueSecreto = contadorDeCliques(5, 3000);
 document.querySelector(".marca").addEventListener("click", (evento) => {
-  if (!cliqueSecreto(evento.timeStamp)) return;
-  evento.preventDefault();   // senão o link do nome levaria de volta ao Início
-  location.hash = "#/ocultos";
+  if (cliqueSecreto(evento.timeStamp)) location.hash = "#/ocultos";
 });
 
 document.getElementById("abrir-menu").addEventListener("click", () =>
