@@ -9,7 +9,6 @@ const CHAVE = {
 
 export const AJUSTES_PADRAO = Object.freeze({
   modo: "pagina",        // "pagina" | "cascata"
-  direcao: "ltr",        // "ltr" | "rtl"
   ajuste: "altura",      // "largura" | "altura" | "original"
   idioma: "pt",          // "pt" | "original"
   painel: true,

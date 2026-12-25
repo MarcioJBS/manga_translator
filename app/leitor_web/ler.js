@@ -4,7 +4,6 @@ import { ajustes, api, esc, historico, urlPagina } from "./dados.js";
 const PRE_CARREGAR = 2;
 const ROTULOS = {
   modo: [["pagina", "Página única"], ["cascata", "Cascata"]],
-  direcao: [["ltr", "Esq → Dir"], ["rtl", "Dir → Esq"]],
   ajuste: [["largura", "Largura"], ["altura", "Altura"], ["original", "Original"]],
   idioma: [["pt", "Português"], ["original", "Original"]],
 };
@@ -69,7 +68,6 @@ function htmlPainel() {
       </div></div>
     <div class="grupo"><span>Idioma <small>(T)</small></span>${opcoes("idioma")}</div>
     <div class="grupo"><span>Modo de leitura</span>${opcoes("modo")}</div>
-    <div class="grupo"><span>Direção</span>${opcoes("direcao")}</div>
     <div class="grupo"><span>Ajuste da página</span>${opcoes("ajuste")}</div>
     <p class="dica">← → ou A D mudam de página · clique nas bordas da página · M esconde este painel · F tela cheia · Esc volta</p>`;
 }
@@ -162,14 +160,13 @@ function aoClicar(e) {
   if (!alvo) return;
   if (alvo.dataset.campo) return mudar(alvo.dataset.campo, alvo.dataset.valor);
   if (alvo.dataset.ir) return irPagina(Number(alvo.dataset.ir));
-  const rtl = estado.cfg.direcao === "rtl";
   const acoes = {
     "cap-ant": () => irCap(estado.ci - 1),
     "cap-prox": () => irCap(estado.ci + 1),
     ant: voltar,
     prox: avancar,
-    esq: rtl ? avancar : voltar,
-    dir: rtl ? voltar : avancar,
+    esq: voltar,
+    dir: avancar,
     idioma: () => mudar("idioma", estado.cfg.idioma === "pt" ? "original" : "pt"),
     painel: () => mudar("painel", !estado.cfg.painel),
   };
@@ -183,11 +180,10 @@ function aoMudarSelect(e) {
 
 function aoTeclar(e) {
   if (!estado || raiz().hidden || e.target.matches("input, select")) return;
-  const rtl = estado.cfg.direcao === "rtl";
   const cascata = estado.cfg.modo === "cascata";
   const tecla = e.key.toLowerCase();
-  if ((tecla === "arrowright" || tecla === "d") && !cascata) return rtl ? voltar() : avancar();
-  if ((tecla === "arrowleft" || tecla === "a") && !cascata) return rtl ? avancar() : voltar();
+  if ((tecla === "arrowright" || tecla === "d") && !cascata) return avancar();
+  if ((tecla === "arrowleft" || tecla === "a") && !cascata) return voltar();
   if (tecla === "t") return mudar("idioma", estado.cfg.idioma === "pt" ? "original" : "pt");
   if (tecla === "m") return mudar("painel", !estado.cfg.painel);
   if (tecla === "f") {
