@@ -21,6 +21,14 @@ def _nomes(obra: dict) -> list[str]:
     return [n for n in [genero, *(t.get("tag_nome", "") for t in obra.get("tags") or [])] if n]
 
 
+def _chaves(obra: dict) -> dict[str, str]:
+    genero = obra.get("genero") or {}
+    chaves = {t.get("tag_nome", ""): str(t["tag_id"]) for t in obra.get("tags") or [] if t.get("tag_id")}
+    if genero.get("gen_id"):
+        chaves[genero.get("gen_nome", "")] = f"g{genero['gen_id']}"
+    return chaves
+
+
 def _liberada(obra: dict) -> bool:
     genero = (obra.get("genero") or {}).get("gen_id")
     return genero in GENEROS_PERMITIDOS and not eh_adulto(obra.get("obr_nome", ""), *_nomes(obra))
@@ -57,12 +65,20 @@ class VegiToons(Host):
         raise ErroHost("Cole o endereço da obra (vegitoons.black/obra/...).")
 
     def listar(self, pagina: int = 1, busca: str = "") -> list[Obra]:
-        params = {"pagina": pagina, "limite": POR_PAGINA,
-                  "gen_id": ",".join(str(g) for g in sorted(GENEROS_PERMITIDOS))}
         if busca:
-            params["busca"] = busca
-        else:
-            params |= {"orderBy": "ultima_atualizacao", "orderDirection": "DESC"}
+            return self._obras(pagina, {"busca": busca})
+        return self._obras(pagina, {"orderBy": "ultima_atualizacao", "orderDirection": "DESC"})
+
+    def listar_genero(self, chave: str, pagina: int = 1) -> list[Obra]:
+        """chave: "g4" é uma categoria geral do site; "8" é uma tag."""
+        numero = chave.removeprefix("g")
+        if not numero.isdigit() or (chave.startswith("g") and int(numero) not in GENEROS_PERMITIDOS):
+            raise ErroHost("Esse gênero não está disponível no VegiToons.")
+        return self._obras(pagina, {"gen_id": numero} if chave.startswith("g") else {"tag_ids": numero})
+
+    def _obras(self, pagina: int, filtro: dict) -> list[Obra]:
+        params = {"pagina": pagina, "limite": POR_PAGINA,
+                  "gen_id": ",".join(str(g) for g in sorted(GENEROS_PERMITIDOS)), **filtro}
         dados = self._api("/obras/buscar", **params)
         return [Obra(id=str(o["obr_id"]), titulo=o.get("obr_nome", ""), capa=o.get("obr_imagem") or "",
                      tipo=o.get("formato_nome") or (o.get("formato") or {}).get("formt_nome", ""))
@@ -90,7 +106,7 @@ class VegiToons(Host):
         capitulos.sort(key=lambda c: -1 if c.numero is None else c.numero)
         return Detalhe(id=obra_id, titulo=titulo, capa=obra.get("obr_imagem") or "", descricao=descricao,
                        tags=_nomes(obra), status=(obra.get("status") or {}).get("stt_nome", ""),
-                       capitulos=capitulos)
+                       capitulos=capitulos, chaves=_chaves(obra))
 
     def paginas(self, capitulo: Capitulo) -> list[str]:
         ident = capitulo.url.removeprefix(f"{self.url}/capitulo/")

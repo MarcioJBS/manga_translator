@@ -5,9 +5,10 @@ import re
 
 from bs4 import BeautifulSoup
 
-from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, numero_do_capitulo
+from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, chaves_dos_links, numero_do_capitulo
 
 MAX_PAGINAS_CAPITULOS = 100      # 25 capítulos por página: até 2.500 capítulos
+_GENERO = re.compile(r"[?&]genero=([^&#]+)")
 _SLUG = re.compile(r"^/([^/]+)/$")
 _CAPITULO = re.compile(r"^/manga/[^/]+/capitulo/[^/]+/$")
 _PAGINA_LEITOR = re.compile(r"^p[áa]gina\s+\d+", re.I)
@@ -19,7 +20,12 @@ class AstraToons(Host):
     intervalo = 0.5          # o site aceita 2 acessos por segundo
 
     def listar(self, pagina: int = 1, busca: str = "") -> list[Obra]:
-        params = {"page": pagina, **({"q": busca} if busca else {})}
+        return self._cartoes({"page": pagina, **({"q": busca} if busca else {})})
+
+    def listar_genero(self, chave: str, pagina: int = 1) -> list[Obra]:
+        return self._cartoes({"page": pagina, "genero": chave})
+
+    def _cartoes(self, params: dict) -> list[Obra]:
         sopa = BeautifulSoup(self.get(f"{self.url}/manga/todos/", **params).text, "html.parser")
         obras, vistos = [], set()
         for artigo in sopa.select("article"):
@@ -42,7 +48,8 @@ class AstraToons(Host):
         descricao = max((p.get_text(" ", strip=True) for p in sopa.select("main p")), key=len, default="")
         capitulos = self._capitulos(obra_id, sopa)
         return Detalhe(id=obra_id, titulo=titulo, capa=capa, descricao=descricao, tags=tags,
-                       capitulos=capitulos)
+                       capitulos=capitulos,
+                       chaves=chaves_dos_links(sopa.select('a[href*="genero"]'), _GENERO))
 
     def _capitulos(self, obra_id: str, sopa: BeautifulSoup) -> list[Capitulo]:
         achados: dict[str, Capitulo] = {}

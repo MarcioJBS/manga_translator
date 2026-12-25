@@ -2,12 +2,14 @@
 import { api, esc } from "./dados.js";
 import { acao, baixar, imagemDoHost } from "./hosts.js";
 
-const VOLTAR = `<a class="botao contorno mini" href="#/inicio">← Início</a>`;
 
 export async function telaObraHost(host, id) {
   const obra = await api.obraDoHost(host, id);
-  if (obra.erro) return `<p class="vazio">${esc(obra.erro)}</p>${VOLTAR}`;
-  const tags = obra.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join("")
+  if (obra.erro) return `<p class="vazio">${esc(obra.erro)}</p>`;
+  const caminho = (...partes) => partes.map(encodeURIComponent).join("/");
+  const tags = obra.tags.map(({ nome, chave }) => (chave
+    ? `<a class="tag" href="#/genero/${caminho(host, chave, nome)}">${esc(nome)}</a>`
+    : `<span class="tag">${esc(nome)}</span>`)).join("")
     + (obra.status ? `<span class="tag status">● ${esc(obra.status)}</span>` : "");
   return `
     <section class="obra" aria-labelledby="titulo-obra">
@@ -16,7 +18,7 @@ export async function telaObraHost(host, id) {
         <div class="obra-dados">
           <h1 id="titulo-obra">${esc(obra.titulo)}</h1>
           <div class="original">No ${esc(obra.host)}</div>
-          <div class="acoes">${acao(obra)}${VOLTAR}</div>
+          <div class="acoes">${acao(obra)}</div>
           <div class="tags">${tags}</div>
         </div>
       </div>
@@ -25,8 +27,8 @@ export async function telaObraHost(host, id) {
     <h2 class="secao">Capítulos <span class="num">${obra.capitulos.length}</span></h2>
     ${obra.capitulos.length
       ? `<div class="capitulos">${[...obra.capitulos].reverse()
-        .map((nome) => `<div class="cap-site">${esc(nome)}</div>`).join("")}</div>
-         <p class="sub">Para ler, baixe a obra.</p>`
+        .map((nome, i) => `<a class="cap-site" href="#/online/${caminho(host, id)}/${obra.capitulos.length - 1 - i}">
+          ${esc(nome)}</a>`).join("")}</div>`
       : `<p class="vazio">O site não lista capítulos dessa obra.</p>`}`;
 }
 

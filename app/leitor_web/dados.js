@@ -139,6 +139,10 @@ export const api = {
     pedir(`/api/hosts/${encodeURIComponent(host)}?pagina=${pagina}&busca=${encodeURIComponent(busca)}`),
   obraDoHost: (host, id) =>
     pedir(`/api/obra-host/${encodeURIComponent(host)}?id=${encodeURIComponent(id)}`),
+  generoDoHost: (host, chave, pagina) =>
+    pedir(`/api/genero/${encodeURIComponent(host)}?chave=${encodeURIComponent(chave)}&pagina=${pagina}`),
+  capituloOnline: (host, id, cap) =>
+    pedir(`/api/online/${encodeURIComponent(host)}?id=${encodeURIComponent(id)}&cap=${cap}`),
   async baixarDoHost(host, id) {
     const resposta = await fetch("/api/hosts/baixar", {
       method: "POST",

@@ -7,11 +7,12 @@ from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
-from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, numero_do_capitulo
+from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, chaves_dos_links, numero_do_capitulo
 
 _LEITOR = re.compile(r"ts_reader\.run\((\{.*?\})\);", re.S)
 _SLUG = re.compile(r"/manga/([^/]+)/?$")
 _SLUG_DE_CAPITULO = re.compile(r"-cap(?:itulo)?-\d")
+_GENERO = re.compile(r"/genres/([^/]+)/?$")
 _FIM_DA_OBRA = re.compile(r"\s*[–—-]\s*(?=Cap)")   # "Nome – Cap. 01" separa obra e capítulo
 MAX_CAPITULOS_SEGUIDOS = 500
 
@@ -26,7 +27,14 @@ class Tsundoku(Host):
             resp = self.get(f"{self.url}/page/{pagina}/", s=busca)
         else:
             resp = self.get(f"{self.url}/manga/", page=pagina, order="update")
-        sopa = BeautifulSoup(resp.text, "html.parser")
+        return self._cartoes(resp.text)
+
+    def listar_genero(self, chave: str, pagina: int = 1) -> list[Obra]:
+        caminho = f"{self.url}/genres/{chave}/" + (f"page/{pagina}/" if pagina > 1 else "")
+        return self._cartoes(self.get(caminho).text)
+
+    def _cartoes(self, html: str) -> list[Obra]:
+        sopa = BeautifulSoup(html, "html.parser")
         obras = []
         for cartao in sopa.select(".listupd .bs .bsx"):
             link = cartao.find("a", href=True)
@@ -113,7 +121,8 @@ class Tsundoku(Host):
                        capa=(capa.get("src") or "") if capa else "",
                        descricao=descricao.get_text(" ", strip=True) if descricao else "",
                        tags=[a.get_text(strip=True) for a in sopa.select(".mgen a")],
-                       status=status, capitulos=capitulos)
+                       status=status, capitulos=capitulos,
+                       chaves=chaves_dos_links(sopa.select(".mgen a"), _GENERO))
 
     def paginas(self, capitulo: Capitulo) -> list[str]:
         if not capitulo.url.startswith(self.url):

@@ -10,6 +10,8 @@ import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
 import { ligarHosts, telaHosts } from "./hosts.js";
 import { ligarObraHost, telaObraHost } from "./obra_host.js";
+import { ligarOnline, telaOnline } from "./online.js";
+import { ligarGenero, telaGenero } from "./genero.js";
 import { acompanharNovidades, ligarNovidades, telaNovidades } from "./novidades.js";
 import { contadorDeCliques, ligarOcultos, telaOcultos } from "./ocultos.js";
 
@@ -61,9 +63,11 @@ async function mostrar() {
       return;
     }
     fecharLeitor();
-    marcarMenu(nome === "hosts" || nome === "obra" ? "inicio" : nome);
+    const doSite = ["obra", "genero", "online"].includes(nome);   // telas abertas a partir do Início
+  marcarMenu(nome === "hosts" || doSite ? "inicio" : nome);
+  document.getElementById("voltar").hidden = !doSite;
     const filtro = busca.value.trim();
-    busca.hidden = ["inicio", "hosts", "obra"].includes(nome);   // o Início tem a própria busca (consulta o site)
+    busca.hidden = ["inicio", "hosts", "obra", "genero", "online"].includes(nome);   // o Início tem a própria busca (consulta o site)
     if (rota !== rotaDesenhada) {
       relogioEsqueleto = setTimeout(() => mostrarEsqueleto(nome), ATRASO_ESQUELETO_MS);
     }
@@ -74,6 +78,10 @@ async function mostrar() {
       await desenhar();
     } else if (nome === "obra") {
       if (pintar(await telaObraHost(args[0], args[1]))) ligarObraHost(conteudo, args[0]);
+    } else if (nome === "genero") {
+      if (pintar(await telaGenero(...args))) ligarGenero(conteudo, args[0]);
+    } else if (nome === "online") {
+      if (pintar(await telaOnline(...args))) ligarOnline(conteudo);
     } else if (nome === "biblioteca") {
       const desenhar = async () => {
         const aberto = conteudo.querySelector(".filtros")?.open;
@@ -212,12 +220,22 @@ busca.addEventListener("keydown", (evento) => {
 
 // A aba escondida: 5 cliques seguidos no nome do app (ele não aparece no menu).
 const cliqueSecreto = contadorDeCliques(5, 3000);
-document.querySelector(".marca").addEventListener("click", (evento) => {
+document.querySelectorAll(".marca").forEach((marca) => marca.addEventListener("click", (evento) => {
   if (cliqueSecreto(evento.timeStamp)) location.hash = "#/ocultos";
-});
+}));
 
+// Menu lateral: no computador ele se esconde e fica assim; na tela estreita abre por cima.
+const telaEstreita = window.matchMedia("(max-width: 820px)");
+const MENU_ESCONDIDO = "tobi.sem-lateral";
+document.body.classList.toggle("sem-lateral", localStorage.getItem(MENU_ESCONDIDO) === "1");
+function mostrarMenu(sim) {
+  if (telaEstreita.matches) return document.body.classList.toggle("menu-aberto", sim);
+  document.body.classList.toggle("sem-lateral", !sim);
+  localStorage.setItem(MENU_ESCONDIDO, sim ? "0" : "1");
+}
 document.getElementById("abrir-menu").addEventListener("click", () =>
-  document.body.classList.toggle("menu-aberto"));
+  mostrarMenu(telaEstreita.matches ? !document.body.classList.contains("menu-aberto") : true));
+document.getElementById("fechar-menu").addEventListener("click", () => mostrarMenu(false));
 
 // Volta para a aba: relê as pastas (a fila de tradução pode ter terminado páginas novas).
 document.addEventListener("visibilitychange", () => {

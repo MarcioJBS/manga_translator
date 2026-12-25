@@ -60,6 +60,13 @@ class Detalhe:
     tags: list[str] = field(default_factory=list)
     status: str = ""
     capitulos: list[Capitulo] = field(default_factory=list)   # do primeiro para o último
+    chaves: dict[str, str] = field(default_factory=dict)      # gênero -> o que listar_genero entende
+
+
+def chaves_dos_links(links, padrao: re.Pattern) -> dict[str, str]:
+    """Links de gênero da página da obra -> {nome: chave tirada do endereço}."""
+    achados = ((a.get_text(strip=True), padrao.search(a.get("href") or "")) for a in links)
+    return {nome: achado.group(1) for nome, achado in achados if achado}
 
 
 def numero_do_capitulo(texto: str) -> float | None:
@@ -82,6 +89,14 @@ class Host:
     @property
     def codigo(self) -> str:
         return type(self).__module__.rsplit(".", 1)[-1]
+
+    def esperar_vez(self) -> None:
+        """Para quem usa a sessão direto (imagens): conta no mesmo limite das páginas."""
+        with self._trava:
+            espera = self._ultimo + self.intervalo - time.monotonic()
+            if espera > 0:
+                time.sleep(espera)
+            self._ultimo = time.monotonic()
 
     def get(self, url: str, **params) -> requests.Response:
         return self._pedir("GET", url, params=params or None)
@@ -135,4 +150,7 @@ class Host:
         raise NotImplementedError
 
     def paginas(self, capitulo: Capitulo) -> list[str]:
+        raise NotImplementedError
+
+    def listar_genero(self, chave: str, pagina: int = 1) -> list[Obra]:
         raise NotImplementedError

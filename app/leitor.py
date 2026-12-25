@@ -33,6 +33,7 @@ import memoria_mangadex as memoria
 import miniaturas
 import novidades
 import ocultos
+import online
 import paginacao
 import tarefas
 from mangadex_conta import ContaMangaDex, ErroConta
@@ -366,6 +367,12 @@ def adiantar_paginas(arquivo: Path) -> None:
             versao_leve(proxima, PAGINAS, miniaturas.pagina)
 
 
+def _inteiro(consulta: dict, nome: str) -> int:
+    """Número da consulta; -1 (que não existe em lugar nenhum) quando falta ou não é número."""
+    valor = consulta.get(nome, [""])[0]
+    return int(valor) if valor.isdecimal() else -1
+
+
 class Leitor(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ESTATICOS), **kwargs)
@@ -378,6 +385,20 @@ class Leitor(SimpleHTTPRequestHandler):
 
     def log_message(self, formato, *args):  # sem uma linha por imagem no terminal
         log.debug(formato, *args)
+
+    def _imagem_online(self, codigo: str, consulta: dict) -> None:
+        achada = online.imagem(codigo, consulta.get("id", [""])[0],
+                               _inteiro(consulta, "cap"), _inteiro(consulta, "n"))
+        if achada is None:
+            return self.send_error(HTTPStatus.NOT_FOUND, "Pagina indisponivel")
+        conteudo, tipo = achada
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(conteudo)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cache-Control", "private, max-age=600")
+        self.end_headers()
+        self.wfile.write(conteudo)
 
     def do_GET(self):
         rota = unquote(urlparse(self.path).path)
@@ -396,6 +417,15 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota.startswith("/api/obra-host/"):
                 return self._json(catalogo.detalhes(rota[len("/api/obra-host/"):],
                                                     consulta.get("id", [""])[0]))
+            if rota.startswith("/api/genero/"):
+                pagina = consulta.get("pagina", ["1"])[0]
+                return self._json(catalogo.genero(rota[len("/api/genero/"):], consulta.get("chave", [""])[0],
+                                                  int(pagina) if pagina.isdecimal() else 1))
+            if rota.startswith("/api/online/"):
+                return self._json(online.capitulo(rota[len("/api/online/"):], consulta.get("id", [""])[0],
+                                                  _inteiro(consulta, "cap")))
+            if rota.startswith("/img-online/"):
+                return self._imagem_online(rota[len("/img-online/"):], consulta)
             if rota.startswith("/api/hosts/"):
                 pagina = consulta.get("pagina", ["1"])[0]
                 return self._json(catalogo.buscar(rota[len("/api/hosts/"):],

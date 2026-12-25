@@ -40,9 +40,9 @@ export const linkDaObra = (host, obra) => (obra.local
   ? `#/manga/${encodeURIComponent(obra.local)}`
   : `#/obra/${encodeURIComponent(host)}/${encodeURIComponent(obra.id)}`);
 
-function cartao(obra) {
+export function cartao(obra, host = hostAtual) {
   return `<div class="cartao">
-    <a class="cartao-link" href="${linkDaObra(hostAtual, obra)}">
+    <a class="cartao-link" href="${linkDaObra(host, obra)}">
       <div class="capa">${imagemDoHost(obra)}</div>
       <div class="titulo">${esc(obra.titulo)}</div>
       ${obra.tipo ? `<div class="sub">${esc(obra.tipo)}</div>` : ""}
@@ -53,7 +53,7 @@ function cartao(obra) {
 
 function resultado(dados) {
   const corpo = dados.erro ? `<p class="vazio">${esc(dados.erro)}</p>`
-    : dados.obras.length ? `<div class="grade">${dados.obras.map(cartao).join("")}</div>`
+    : dados.obras.length ? `<div class="grade">${dados.obras.map((o) => cartao(o)).join("")}</div>`
       : `<p class="vazio">Nada encontrado${termo ? ` para “${esc(termo)}”` : ""}.</p>`;
   const paginas = `<div class="paginas-host">
       <button class="botao contorno mini" data-passo="-1" ${pagina <= 1 ? "disabled" : ""}>← Anterior</button>

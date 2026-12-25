@@ -1,11 +1,15 @@
 """Manga Livre (mangalivre.to) — site WordPress no tema Madara."""
 from __future__ import annotations
 
+import re
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
-from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, eh_adulto, numero_do_capitulo, recusar_adulto
+from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, chaves_dos_links, eh_adulto, numero_do_capitulo, recusar_adulto
+
+
+_GENERO = re.compile(r"/genero/([^/]+)/?$")
 
 
 def _imagem(elemento) -> str:
@@ -36,6 +40,13 @@ class MangaLivre(Host):
         else:
             caminho = f"{self.url}/manga/page/{pagina}/" if pagina > 1 else f"{self.url}/manga/"
             cartoes = self._sopa(caminho, m_orderby="latest").select(".page-item-detail")
+        return self._obras(cartoes)
+
+    def listar_genero(self, chave: str, pagina: int = 1) -> list[Obra]:
+        caminho = f"{self.url}/genero/{chave}/" + (f"page/{pagina}/" if pagina > 1 else "")
+        return self._obras(self._sopa(caminho, m_orderby="latest").select(".page-item-detail"))
+
+    def _obras(self, cartoes) -> list[Obra]:
         obras = []
         for cartao in cartoes:
             link = cartao.select_one(".post-title a[href]")
@@ -65,7 +76,8 @@ class MangaLivre(Host):
                        for i in sopa.select(".post-status .post-content_item")
                        if "status" in i.get_text().lower() and i.select_one(".summary-content")), "")
         return Detalhe(id=obra_id, titulo=nome, capa=_imagem(sopa.select_one(".summary_image img")),
-                       descricao=descricao, tags=generos, status=status, capitulos=self._capitulos(endereco))
+                       descricao=descricao, tags=generos, status=status, capitulos=self._capitulos(endereco),
+                       chaves=chaves_dos_links(sopa.select(".genres-content a"), _GENERO))
 
     def _capitulos(self, endereco: str) -> list[Capitulo]:
         sopa = BeautifulSoup(self.post(endereco + "ajax/chapters/").text, "html.parser")

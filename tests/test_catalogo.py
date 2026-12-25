@@ -1,5 +1,8 @@
 """Catálogo dos hosts (tela Hosts): busca, filtro de adulto e início do download."""
+import dataclasses
 import sys
+import threading
+import time
 import tempfile
 import unittest
 from dataclasses import replace
@@ -9,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 
 import catalogo
+import online
 from hosts import Capitulo, Detalhe, ErroHost, Obra
 
 
@@ -26,11 +30,27 @@ class HostFalso:
             raise ErroHost(self.erro)
         return self.obras
 
+    intervalo = 0
+
+    def esperar_vez(self):
+        pass
+
+    def cabecalhos_imagem(self):
+        return {}
+
+    def listar_genero(self, chave, pagina=1):
+        self.pedidos.append((chave, pagina))
+        return self.obras
+
+    def paginas(self, capitulo):
+        self.pedidos.append(capitulo.url)
+        return ["https://falso.example/1.jpg", "https://cdn.example/2.jpg"]
+
     def detalhes(self, obra_id):
         self.pedidos.append(obra_id)
         if self.erro:
             raise ErroHost(self.erro)
-        return Detalhe(id=obra_id, titulo="Heroi", capa="/capa.jpg", descricao="Sinopse.", tags=["Ação"],
+        return Detalhe(id=obra_id, titulo="Heroi", capa="/capa.jpg", descricao="Sinopse.", tags=["Ação"], chaves={"Ação": "acao"},
                        status="Ongoing",
                        capitulos=[Capitulo(1, "Capítulo 1", "https://falso.example/1"),
                                   Capitulo(2, "Capítulo 2", "https://falso.example/2")])
@@ -91,7 +111,7 @@ class TesteCatalogo(unittest.TestCase):
         self.usar(HostFalso())
         r = catalogo.detalhes("falso", "heroi")
         self.assertEqual((r["titulo"], r["descricao"], r["tags"], r["status"], r["erro"]),
-                         ("Heroi", "Sinopse.", ["Ação"], "Em andamento", ""))
+                         ("Heroi", "Sinopse.", [{"nome": "Ação", "chave": "acao"}], "Em andamento", ""))
         self.assertEqual(r["capa"], "https://falso.example/capa.jpg")
         self.assertEqual(r["capitulos"], ["Capítulo 1", "Capítulo 2"])
         self.assertEqual((r["local"], r["na_fila"], r["host"]), ("Heroi", False, "Falso"))
@@ -125,6 +145,79 @@ class TesteCatalogo(unittest.TestCase):
             r = catalogo.detalhes("falso", "heroi")
         self.assertTrue(r["erro"])
         self.assertNotIn("titulo", r)
+
+    def test_genero_lista_as_obras_do_site_sem_as_adultas(self):
+        host = self.usar(HostFalso([Obra("a", "Algo +18"), Obra("b", "Normal")]))
+        r = catalogo.genero("falso", "acao", 2)
+        self.assertEqual(([o["id"] for o in r["obras"]], r["pagina"], r["erro"]), (["b"], 2, ""))
+        self.assertEqual(host.pedidos, [("acao", 2)])
+
+    def test_genero_estranho_ou_adulto_nao_consulta_o_site(self):
+        host = self.usar(HostFalso())
+        for ruim in ("", "../x", "%2e%2e", "a/b", "hentai", "adulto"):
+            self.assertTrue(catalogo.genero("falso", ruim)["erro"], ruim)
+        self.assertEqual(host.pedidos, [])
+
+    def test_ler_online_entrega_o_capitulo_sem_os_enderecos(self):
+        host = self.usar(HostFalso())
+        r = online.capitulo("falso", "heroi", 1)
+        self.assertEqual((r["paginas"], r["indice"], r["capitulos"], r["erro"]),
+                         (2, 1, ["Capítulo 1", "Capítulo 2"], ""))
+        self.assertNotIn("falso.example/", str(r))
+        self.assertIn("https://falso.example/2", host.pedidos)
+
+    def test_ler_online_recusa_capitulo_que_nao_existe_e_obra_adulta(self):
+        host = self.usar(HostFalso())
+        for indice in (-1, 2):
+            self.assertTrue(online.capitulo("falso", "heroi", indice)["erro"])
+        with mock.patch.object(catalogo, "eh_adulto", return_value=True):
+            self.assertTrue(online.capitulo("falso", "heroi", 0)["erro"])
+            self.assertIsNone(online.imagem("falso", "heroi", 0, 0))
+        self.assertNotIn("https://falso.example/1", host.pedidos)
+
+    def test_imagem_online_so_entrega_imagem_de_pagina_que_existe(self):
+        host = self.usar(HostFalso())
+        resposta = mock.Mock(content=b"x", headers={"content-type": "image/png"})
+        host.sessao = mock.Mock(get=mock.Mock(return_value=resposta))
+        self.assertEqual(online.imagem("falso", "heroi", 0, 1), (b"x", "image/png"))
+        self.assertEqual(host.sessao.get.call_args.args[0], "https://cdn.example/2.jpg")
+        self.assertIsNone(online.imagem("falso", "heroi", 0, 2))
+        resposta.headers = {"content-type": "text/html"}
+        self.assertIsNone(online.imagem("falso", "heroi", 0, 0))
+
+    def test_capitulo_que_muda_de_posicao_nao_herda_as_paginas_do_outro(self):
+        host = self.usar(HostFalso())
+        online.capitulo("falso", "heroi", 0)
+        catalogo._detalhes.clear()   # releu a obra: o primeiro capítulo saiu da lista (virou VIP)
+        completo = host.detalhes("heroi")
+        sem_o_primeiro = dataclasses.replace(completo, capitulos=completo.capitulos[1:])
+        host.pedidos.clear()
+        with mock.patch.object(host, "detalhes", return_value=sem_o_primeiro):
+            online.capitulo("falso", "heroi", 0)
+        self.assertEqual(host.pedidos, ["https://falso.example/2"])
+
+    def test_pedidos_ao_mesmo_tempo_leem_a_obra_uma_vez_so(self):
+        host = self.usar(HostFalso())
+        original, lidas = host.detalhes, []
+
+        def devagar(obra_id):
+            lidas.append(obra_id)
+            time.sleep(0.05)
+            return original(obra_id)
+
+        with mock.patch.object(host, "detalhes", side_effect=devagar):
+            threads = [threading.Thread(target=catalogo.abrir, args=("falso", "heroi")) for _ in range(5)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(lidas, ["heroi"])
+
+    def test_genero_adulto_com_hifen_e_pagina_enorme(self):
+        host = self.usar(HostFalso())
+        for ruim in ("sem-censura", "conteudo-adulto"):
+            self.assertTrue(catalogo.genero("falso", ruim)["erro"], ruim)
+        self.assertEqual(catalogo.genero("falso", "acao", 10**9)["pagina"], catalogo.PAGINA_MAXIMA)
 
 
 if __name__ == "__main__":

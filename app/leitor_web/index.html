@@ -8,7 +8,10 @@
 </head>
 <body>
   <aside class="lateral" id="lateral">
-    <div class="marca">TOBI MANGA'S</div>
+    <div class="lateral-topo">
+      <div class="marca">TOBI MANGA'S</div>
+      <button class="botao-lateral" id="fechar-menu" aria-label="Esconder o menu" title="Esconder o menu">✕</button>
+    </div>
     <nav aria-label="Navegação principal">
       <a href="#/" data-rota="inicio"><span class="ic">⌂</span>Início</a>
       <a href="#/biblioteca" data-rota="biblioteca"><span class="ic">▤</span>Biblioteca</a>
@@ -18,12 +21,13 @@
       <a href="#/conquistas" data-rota="conquistas"><span class="ic">✦</span>Conquistas</a>
       <a href="#/mangadex" data-rota="mangadex"><span class="ic">★</span>Seguidos no MangaDex</a>
     </nav>
-    <p class="rodape-lateral">Atalhos no leitor:<br>← → página · T idioma · M painel · F tela cheia · Esc sair</p>
   </aside>
 
   <div class="principal">
     <header class="topo">
-      <button class="botao-icone" id="abrir-menu" aria-label="Abrir menu">☰</button>
+      <button class="botao-lateral" id="abrir-menu" aria-label="Mostrar o menu" title="Mostrar o menu">☰</button>
+      <div class="marca">TOBI MANGA'S</div>
+      <a class="botao contorno mini" id="voltar" href="#/inicio" hidden>← Início</a>
       <input id="busca" type="search" placeholder="Buscar mangá…" autocomplete="off" aria-label="Buscar mangá" list="sugestoes-busca">
       <datalist id="sugestoes-busca"></datalist>
     </header>
