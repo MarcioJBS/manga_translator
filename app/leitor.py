@@ -565,6 +565,12 @@ def abrir_janela(url: str) -> None:
     webbrowser.open(url)
 
 
+class Servidor(ThreadingHTTPServer):
+    # No Windows, "reusar o endereço" deixa duas cópias do app ouvirem a mesma porta, e a mais
+    # antiga (talvez com código velho) continua respondendo.
+    allow_reuse_address = sys.platform != "win32"
+
+
 def main() -> None:
     if sys.stdout is None:  # rodando por pythonw (sem console): registra em arquivo
         (Path(__file__).parent / "logs").mkdir(exist_ok=True)
@@ -577,7 +583,7 @@ def main() -> None:
     abrir = "--sem-navegador" not in sys.argv
     url = f"http://127.0.0.1:{porta}/"
     try:
-        servidor = ThreadingHTTPServer(("127.0.0.1", porta), Leitor)
+        servidor = Servidor(("127.0.0.1", porta), Leitor)
     except OSError:
         # porta ocupada: o Tobi Manga's já está rodando, então só abre outra janela
         log.info("Tobi Manga's já estava aberto em %s", url)
