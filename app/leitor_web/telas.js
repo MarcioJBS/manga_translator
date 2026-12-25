@@ -1,4 +1,5 @@
 // Telas fora do leitor: Biblioteca, Histórico e a página de cada mangá.
+import { avisar, confirmar } from "./dialogo.js";
 import { api, esc, haQuanto, historico, lidos, urlCapa } from "./dados.js";
 import { esqueletoGrade, esqueletoLinhas } from "./esqueleto.js";
 import { filtrarPor, htmlFiltros, htmlRecomendacoes, parametrosFiltros, temFiltro } from "./extras.js";
@@ -38,12 +39,17 @@ function cartao(m) {
 
 async function ocultar(botao, aoOcultar) {
   const titulo = botao.closest(".cartao").querySelector(".titulo").textContent;
-  if (!confirm(`Ocultar “${titulo}”? Para mostrar de novo, clique 5 vezes em TOBI MANGA'S.`)) return;
+  const sim = await confirmar({
+    titulo: `Ocultar “${titulo}”?`,
+    mensagem: "Para mostrar de novo, clique 5 vezes em TOBI MANGA'S.",
+    botao: "Ocultar",
+  });
+  if (!sim) return;
   try {
     await api.ocultar(botao.dataset.menu, true);
   } catch (erro) {
     console.error(erro);
-    alert("Não deu para ocultar. O Tobi Manga's ainda está aberto?");
+    avisar("Não deu para ocultar. O Tobi Manga's ainda está aberto?");
     return;
   }
   await aoOcultar();
@@ -139,9 +145,15 @@ export function ligarBiblioteca(raiz, redesenhar, aoOcultar) {
     listaNaTela = b.dataset.abaLista;
     redesenhar();
   }));
-  raiz.querySelector("#excluir-lista")?.addEventListener("click", () => {
-    if (!confirm("Excluir esta lista? Os mangás continuam no computador.")) return;
-    listas.excluir(listaNaTela);
+  raiz.querySelector("#excluir-lista")?.addEventListener("click", async () => {
+    const lista = listaNaTela;
+    const sim = await confirmar({
+      titulo: "Excluir esta lista?",
+      mensagem: "Os mangás continuam no computador.",
+      botao: "Excluir",
+    });
+    if (!sim) return;
+    listas.excluir(lista);
     redesenhar();
   });
 }
@@ -417,7 +429,12 @@ export function ligarManga(raiz, id, redesenhar) {
   clicar("#marcar-tudo", async (e) => {
     const marcar = Boolean(e.currentTarget.dataset.lidoTudo);
     // não há como desfazer: quem tinha lido só uma parte perderia a marcação
-    if (!confirm(marcar ? "Marcar todos os capítulos como lidos?" : "Desmarcar todos os capítulos?")) return;
+    const sim = await confirmar({
+      titulo: marcar ? "Marcar todos os capítulos como lidos?" : "Desmarcar todos os capítulos?",
+      mensagem: "Isso não pode ser desfeito.",
+      botao: marcar ? "Marcar todos" : "Desmarcar todos",
+    });
+    if (!sim) return;
     const m = await api.manga(id);
     lidos.definir(id, m.capitulos.map((c) => c.nome), marcar);
     redesenhar();

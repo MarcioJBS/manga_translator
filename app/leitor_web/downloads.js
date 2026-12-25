@@ -1,5 +1,6 @@
 // Guia Downloads: o que está baixando agora, os últimos baixados, o "+" para colar um link
 // e, ao clicar numa obra, o progresso capítulo por capítulo. Atualiza sozinha a cada 2 s.
+import { avisar } from "./dialogo.js";
 import { api, esc, haQuanto, urlCapa } from "./dados.js";
 
 const INTERVALO_MS = 2000;
@@ -119,7 +120,7 @@ export async function telaDownloads() {
 export function ligarDownloads(raiz) {
   const lista = raiz.querySelector("#lista-downloads");
   atualizarSozinho(lista, () => api.downloads(), listas);
-  ligarAcoes(lista, (mensagem) => window.alert(mensagem));
+  ligarAcoes(lista, avisar);
   const janela = raiz.querySelector("#janela-download");
   const campo = raiz.querySelector("#link-download");
   const aviso = raiz.querySelector("#aviso-download");
@@ -204,7 +205,7 @@ export async function telaDownload(id) {
 export function ligarDownload(raiz, id) {
   const alvo = raiz.querySelector("#detalhe-download");
   atualizarSozinho(alvo, () => api.download(id), detalhe);
-  ligarAcoes(alvo, (mensagem) => window.alert(mensagem), (acao) => {
+  ligarAcoes(alvo, avisar, (acao) => {
     if (acao === "remover") location.hash = "#/downloads";   // a tela deste download deixou de existir
   });
 }

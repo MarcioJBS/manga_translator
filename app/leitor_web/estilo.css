@@ -303,6 +303,11 @@ dialog { background: var(--painel); color: var(--texto); border: 1px solid var(-
   box-shadow: 0 0 40px rgba(255, 43, 214, .12); }
 dialog::backdrop { background: rgba(5, 8, 24, .75); }
 dialog h3 { margin: 0 0 14px; color: #fff; }
+/* pergunta e aviso (dialogo.js) */
+dialog.caixa { width: min(420px, 92vw); }
+dialog.caixa h3 { margin-bottom: 8px; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
+dialog.caixa p { margin: 0; color: var(--apagado); overflow-wrap: anywhere; }
+.caixa-botoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 .campo-rotulo { display: block; font-size: 13px; color: var(--apagado); margin-bottom: 6px; }
 .campo { width: 100%; background: var(--superficie); color: var(--texto); border: 1px solid var(--borda);
   border-radius: var(--raio); padding: 10px 12px; margin-bottom: 14px; }
