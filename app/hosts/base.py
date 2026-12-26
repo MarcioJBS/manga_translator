@@ -81,6 +81,7 @@ class Host:
     nome = ""
     url = ""
     intervalo = 0.5          # segundos mínimos entre dois acessos ao site (respeita o limite dele)
+    aceita_adulto = False    # True quando o site classifica as obras e dá para separar o que é proibido
 
     def __init__(self) -> None:
         self.sessao = requests.Session()

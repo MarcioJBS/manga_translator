@@ -1,4 +1,4 @@
-"""MangaDex (mangadex.org) como site do Início. Nunca mostra conteúdo adulto.
+"""MangaDex (mangadex.org) como site do Início. Aceita obras adultas, menos as que envolvem menores.
 
 Idiomas, filtros e bloqueios vêm das Configurações do app (preferencias.py).
 
@@ -12,11 +12,12 @@ from urllib.parse import urlparse
 import requests
 
 import preferencias
-from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra, eh_adulto, recusar_adulto
+from hosts.base import Capitulo, Detalhe, ErroHost, Host, Obra
 from mangadex_info import CAPAS_URL, TAGS_PT, montar_info, nome_capa, url_capa
 
 API = "https://api.mangadex.org"
-CLASSIFICACOES = list(preferencias.CLASSIFICACOES)   # "erotica" e "pornographic" ficam de fora
+CLASSIFICACOES = list(preferencias.CLASSIFICACOES)
+ADULTAS = ("erotica", "pornographic")
 ORDENS = {
     "relevancia": ("order[relevance]", "desc"), "recentes": ("order[latestUploadedChapter]", "desc"),
     "populares": ("order[followedCount]", "desc"), "nota": ("order[rating]", "desc"),
@@ -26,6 +27,9 @@ SITUACOES = ("ongoing", "completed", "hiatus", "cancelled")
 DEMOGRAFIAS = ("shounen", "shoujo", "seinen", "josei")
 ROMANIZADOS = ("ja-ro", "ko-ro", "zh-ro")
 TEMAS_RECUSADOS = frozenset({"Loli", "Shota"})   # nunca aparecem, em nenhuma classificação
+# numa obra adulta, qualquer sinal de personagem menor de idade também recusa
+_MENOR = re.compile(r"\bloli|\bshota|colegial|school\s?(girl|boy)|(high|middle|elementary) school|"
+                    r"ensino (m[ée]dio|fundamental)|\b1[0-7]\s?(anos|years?[ -]old)", re.I)
 POR_PEDIDO = 500          # máximo do /feed
 MAX_CAPITULOS = 3000
 TIPOS_DE_CAPA = ("image/jpeg", "image/png", "image/webp", "image/gif")
@@ -34,9 +38,14 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 
 def _liberada(dado: dict) -> bool:
-    atributos = dado.get("attributes") or {}
-    temas = {((t.get("attributes") or {}).get("name") or {}).get("en") for t in atributos.get("tags") or []}
-    return atributos.get("contentRating") in CLASSIFICACOES and not temas & TEMAS_RECUSADOS
+    a = dado.get("attributes") or {}
+    temas = {((t.get("attributes") or {}).get("name") or {}).get("en") for t in a.get("tags") or []}
+    if a.get("contentRating") not in CLASSIFICACOES or temas & TEMAS_RECUSADOS:
+        return False
+    if a.get("contentRating") not in ADULTAS:
+        return True
+    textos = [a.get("title") or {}, a.get("description") or {}, *(a.get("altTitles") or [])]
+    return "School Life" not in temas and not any(_MENOR.search(v or "") for d in textos for v in d.values())
 
 
 def _nome_capitulo(volume: str | None, numero: str | None, titulo: str | None) -> str:
@@ -74,6 +83,7 @@ def _numero(texto: str | None) -> float | None:
 
 class MangaDex(Host):
     nome = "MangaDex"
+    aceita_adulto = True
     url = "https://mangadex.org"
     intervalo = 0.25          # o limite da API é de 5 pedidos por segundo
 
@@ -148,7 +158,7 @@ class MangaDex(Host):
         for dado in dados.get("data") or []:
             info = montar_info(dado)
             titulo = _titulo(dado.get("attributes") or {}, info["titulo"], prefs.titulo)
-            if _liberada(dado) and not eh_adulto(info["titulo"], titulo):
+            if _liberada(dado):
                 capa = nome_capa(dado.get("relationships") or [])
                 obras.append(Obra(id=dado["id"], titulo=titulo, base=info["titulo"],
                                   capa=url_capa(dado["id"], capa) if capa else ""))
@@ -160,7 +170,7 @@ class MangaDex(Host):
         for dado in self._api("/manga/tag").get("data") or []:
             atributos = dado.get("attributes") or {}
             nome = (atributos.get("name") or {}).get("en", "")
-            if nome and nome not in TEMAS_RECUSADOS and not eh_adulto(nome):
+            if nome and nome not in TEMAS_RECUSADOS:
                 saida.append({"id": dado.get("id", ""), "nome": TAGS_PT.get(nome, nome),
                               "grupo": atributos.get("group", "")})
         return sorted(saida, key=lambda g: g["nome"].casefold())
@@ -172,16 +182,14 @@ class MangaDex(Host):
         info = montar_info(dado)
         if not info["titulo"]:
             raise ErroHost("MangaDex mudou o formato da obra.")
-        recusar_adulto(info["titulo"], *info["tags"])
         if not _liberada(dado):
-            raise ErroHost("Essa obra é marcada como adulta, e o Tobi Manga's não baixa esse tipo de conteúdo.")
+            raise ErroHost("Essa obra não está disponível no Tobi Manga's.")
         atributos = dado.get("attributes") or {}
         # montar_info devolve as tags traduzidas na mesma ordem em que a API manda
         ids = [t["id"] for t in atributos.get("tags") or []
                if (t.get("attributes") or {}).get("name", {}).get("en")]
         capa = info["capa_mangadex"]
         titulo = _titulo(atributos, info["titulo"], preferencias.ler().titulo)
-        recusar_adulto(titulo)
         return Detalhe(id=obra_id, titulo=titulo, base=info["titulo"], capa=url_capa(obra_id, capa) if capa else "",
                        descricao=info["descricao"], tags=info["tags"], status=atributos.get("status") or "",
                        capitulos=self._capitulos(obra_id), chaves=dict(zip(info["tags"], ids)))

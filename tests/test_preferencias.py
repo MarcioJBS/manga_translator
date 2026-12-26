@@ -14,9 +14,9 @@ class TestePreferencias(unittest.TestCase):
         self.addCleanup(pasta.cleanup)
         self.arquivo = Path(pasta.name) / "preferencias.json"
 
-    def test_nunca_aceita_conteudo_adulto(self):
-        p = preferencias.montar({"classificacoes": ["erotica", "pornographic"]})
-        self.assertEqual(p.classificacoes, ("safe", "suggestive"))
+    def test_classificacao_desconhecida_volta_ao_padrao(self):
+        p = preferencias.montar({"classificacoes": ["x"]})
+        self.assertEqual(p.classificacoes, preferencias.CLASSIFICACOES)
 
     def test_salva_so_o_que_veio_e_restaura(self):
         preferencias.salvar({"por_pagina": 48}, self.arquivo)

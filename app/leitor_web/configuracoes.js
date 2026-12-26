@@ -65,8 +65,9 @@ function bloqueados(p, tags) {
       class="chip ${p.tags_bloqueadas.includes(t.id) ? "ligado" : ""}" data-tag="${t.id}"
       aria-pressed="${p.tags_bloqueadas.includes(t.id)}">${esc(t.nome)}</button>`).join("")}</div>`
     : `<p class="vazio">${esc(tags.erro || "Sem gêneros agora.")}</p>`;
-  return opcao("Filtro de conteúdo", "Conteúdo adulto nunca aparece no Tobi Manga's.",
-    marcas("classificacoes", ["safe", "suggestive"], p.classificacoes, { safe: "Seguro", suggestive: "Sugestivo" }))
+  return opcao("Filtro de conteúdo", "",
+    marcas("classificacoes", ["safe", "suggestive", "erotica", "pornographic"], p.classificacoes,
+      { safe: "Seguro", suggestive: "Sugestivo", erotica: "Erótico", pornographic: "Pornográfico" }))
     + `<h3>Grupos de tradução bloqueados</h3><p class="sub-tela">Os capítulos deles não aparecem.</p>
       ${listaNomes("grupos_bloqueados", p.grupos_bloqueados)}
       <h3>Pessoas bloqueadas</h3><p class="sub-tela">Capítulos enviados por elas não aparecem.</p>

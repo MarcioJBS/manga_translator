@@ -14,7 +14,7 @@ from pathlib import Path
 ARQUIVO = Path(__file__).resolve().parent / "dados_usuario" / "preferencias.json"
 IDIOMAS_CAPITULOS = ("pt-br", "pt", "en", "es-la", "es", "fr", "it")
 IDIOMAS_ORIGINAIS = ("ja", "ko", "zh", "zh-hk", "en", "pt-br")
-CLASSIFICACOES = ("safe", "suggestive")   # conteúdo adulto nunca entra
+CLASSIFICACOES = ("safe", "suggestive", "erotica", "pornographic")   # as do MangaDex
 TITULOS = ("padrao", "portugues", "original", "ingles")
 POR_PAGINA = (12, 24, 32, 48, 64, 96)
 MAX_BLOQUEADOS = 25

@@ -36,10 +36,10 @@ class TesteHostMangaDex(unittest.TestCase):
     def api(self, respostas):
         return mock.patch.object(self.host, "_api", side_effect=respostas)
 
-    def test_lista_so_o_que_nao_e_adulto(self):
+    def test_lista_tambem_as_adultas(self):
         with self.api([{"data": [obra(), obra("erotica")]}]):
             obras = self.host.listar()
-        self.assertEqual([o.titulo for o in obras], ["Obra"])
+        self.assertEqual([o.titulo for o in obras], ["Obra", "Obra"])
         self.assertIn(f"/{UUID}/a.jpg", obras[0].capa)
 
     def test_detalhe_traz_um_capitulo_por_numero_em_ordem(self):
@@ -56,9 +56,13 @@ class TesteHostMangaDex(unittest.TestCase):
             self.assertIsNone(self.host.capa("x", "a.jpg.512.jpg"))
         pedido.assert_not_called()
 
-    def test_recusa_obra_adulta(self):
-        with self.api([{"data": obra("pornographic")}]), self.assertRaises(ErroHost):
-            self.host.detalhes(UUID)
+    def test_recusa_obra_adulta_com_sinal_de_menor(self):
+        escolar, idade = obra("pornographic"), obra("erotica")
+        escolar["attributes"]["tags"] = [{"id": TAG, "attributes": {"name": {"en": "School Life"}}}]
+        idade["attributes"]["description"] = {"en": "She is 15 years old."}
+        for proibida in (escolar, idade):
+            with self.api([{"data": proibida}]), self.assertRaises(ErroHost):
+                self.host.detalhes(UUID)
 
     def test_recusa_temas_proibidos(self):
         proibida = obra()
@@ -85,7 +89,7 @@ class TesteHostMangaDex(unittest.TestCase):
         consulta = api.call_args.kwargs
         self.assertEqual(consulta["excludedTags[]"], [TAG])
         self.assertEqual(consulta["status[]"], ["ongoing"])
-        self.assertEqual(consulta["contentRating[]"], ["safe", "suggestive"])
+        self.assertEqual(consulta["contentRating[]"], ["erotica"])
 
 
 if __name__ == "__main__":

@@ -63,7 +63,7 @@ def buscar(codigo: str, pagina: int = 1, busca: str = "", filtros: dict | None =
                  else host.listar(pagina, termo))
         escondidos = ocultos.escondidos(BIBLIOTECA)
         cartoes = [_cartao(host, codigo, o) for o in obras
-                   if not eh_adulto(o.titulo) and not _oculta(codigo, o, escondidos)]
+                   if not _barrado(codigo, o.titulo) and not _oculta(codigo, o, escondidos)]
     except ErroHost as e:
         return {**vazio, "erro": str(e)}
     except (AttributeError, KeyError, TypeError, ValueError) as e:   # o site mudou o formato
@@ -76,6 +76,11 @@ _VALIDADE_S = 600
 _MAX_GUARDADAS = 50
 _detalhes: dict[tuple[Host, str], tuple[float, Detalhe]] = {}
 _travas: dict[Host, threading.Lock] = {}   # as imagens chegam juntas: a obra é lida uma vez só
+
+
+def _barrado(codigo: str, *textos: str) -> bool:
+    """Obra adulta num site que não classifica o catálogo. O MangaDex confere pela própria classificação."""
+    return not getattr(HOSTS.get(codigo), "aceita_adulto", False) and eh_adulto(*textos)
 
 
 def _endereco_valido(texto: str) -> bool:
@@ -111,7 +116,7 @@ def abrir(codigo: str, obra_id: str) -> tuple[Host, Detalhe]:
         d = lembrar(_detalhes, (host, obra_id), _MAX_GUARDADAS, lambda: host.detalhes(obra_id))
     # conferido a cada pedido: a obra pode ter sido ocultada depois de guardada
     obra = Obra(id=obra_id, titulo=d.titulo, capa=d.capa, base=d.base)
-    if eh_adulto(d.titulo, *d.tags) or _oculta(codigo, obra, ocultos.escondidos(BIBLIOTECA)):
+    if _barrado(codigo, d.titulo, *d.tags) or _oculta(codigo, obra, ocultos.escondidos(BIBLIOTECA)):
         raise ErroHost("Essa obra não está disponível.")
     return host, d
 
@@ -143,7 +148,7 @@ def genero(codigo: str, chave: str, pagina: int = 1) -> dict:
     try:
         escondidos = ocultos.escondidos(BIBLIOTECA)
         obras = [_cartao(host, codigo, o) for o in host.listar_genero(chave, pagina)
-                 if not eh_adulto(o.titulo) and not _oculta(codigo, o, escondidos)]
+                 if not _barrado(codigo, o.titulo) and not _oculta(codigo, o, escondidos)]
     except ErroHost as e:
         return {"obras": [], "pagina": pagina, "erro": str(e)}
     except (AttributeError, KeyError, TypeError, ValueError) as e:
@@ -158,7 +163,7 @@ def visiveis(ids: list[str], titulos: list[str]) -> list[str]:
     saida = []
     for chave, titulo in zip(ids, titulos):
         codigo, _, obra_id = chave.partition("~")
-        if (codigo in HOSTS and obra_id and not eh_adulto(titulo)
+        if (codigo in HOSTS and obra_id and not _barrado(codigo, titulo)
                 and not _oculta(codigo, Obra(id=obra_id, titulo=titulo), escondidos)):
             saida.append(chave)
     return saida

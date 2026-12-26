@@ -8,7 +8,8 @@ const GRUPOS = [
     ["cancelled", "Cancelado"]]],
   ["demografia", "Público", [["shounen", "Shounen"], ["shoujo", "Shoujo"], ["seinen", "Seinen"], ["josei", "Josei"]]],
   ["idiomas", "Idioma original", [["ja", "Japonês"], ["ko", "Coreano"], ["zh", "Chinês"]]],
-  ["classificacao", "Conteúdo", [["safe", "Seguro"], ["suggestive", "Sugestivo"]]],
+  ["classificacao", "Conteúdo", [["safe", "Seguro"], ["suggestive", "Sugestivo"], ["erotica", "Erótico"],
+    ["pornographic", "Pornográfico"]]],
 ];
 
 let escolhidos = {};   // vale enquanto o app estiver aberto
