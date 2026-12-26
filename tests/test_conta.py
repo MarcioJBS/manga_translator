@@ -109,6 +109,24 @@ class TesteRotas(Base):
             self.assertEqual(erro.exception.code, 403)
             erro.exception.close()
 
+    def recusado(self, rota, metodo="GET"):
+        pedido = urllib.request.Request(self.base + rota, headers={"Host": "outro.exemplo"}, method=metodo)
+        with self.assertRaises(urllib.error.HTTPError) as erro:
+            urllib.request.urlopen(pedido, timeout=10)
+        erro.exception.close()
+        return erro.exception.code
+
+    def test_nenhuma_leitura_aceita_outro_endereco(self):
+        for rota in ("/", "/app.js", "/api/mangas", "/api/ocultos", "/api/mangadex/historico", "/img/x/1.jpg"):
+            self.assertEqual(self.recusado(rota), 403, rota)
+        self.assertEqual(self.recusado("/app.js", "HEAD"), 403)
+
+    def test_nenhuma_pagina_pode_embutir_o_app(self):
+        for rota in ("/", "/app.js", "/api/conta"):
+            with urllib.request.urlopen(self.base + rota, timeout=10) as r:
+                self.assertEqual(r.headers["X-Frame-Options"], "DENY", rota)
+                self.assertEqual(r.headers["Content-Security-Policy"], "frame-ancestors 'none'", rota)
+
 
 if __name__ == "__main__":
     unittest.main()

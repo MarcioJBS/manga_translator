@@ -392,6 +392,9 @@ class Leitor(SimpleHTTPRequestHandler):
         # arquivos do app (html/js/css): o navegador confere se mudaram a cada abertura
         if "Cache-Control" not in "".join(h.decode("latin-1") for h in getattr(self, "_headers_buffer", [])):
             self.send_header("Cache-Control", "no-cache")
+        # nenhuma página pode mostrar o app dentro dela (cliques roubados)
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
         super().end_headers()
 
     def log_message(self, formato, *args):  # sem uma linha por imagem no terminal
@@ -418,7 +421,14 @@ class Leitor(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(conteudo)
 
+    def do_HEAD(self):
+        if not self._de_casa():
+            return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
+        return super().do_HEAD()
+
     def do_GET(self):
+        if not self._de_casa():   # vale para tudo: outro site não lê a biblioteca nem o histórico
+            return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
         rota = unquote(urlparse(self.path).path)
         consulta = parse_qs(urlparse(self.path).query)
         paginado = "pagina" in consulta   # sem "pagina", a lista vem inteira (conquistas, Parecidos)
@@ -431,8 +441,6 @@ class Leitor(SimpleHTTPRequestHandler):
             if rota == "/api/ocultos":
                 return self._json(mangas_para_ocultar())
             if rota in conta_api.ROTAS_GET:
-                if not self._de_casa():
-                    return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
                 return self._json(conta_api.consultar(rota, self._sessao()))
             if rota == "/api/hosts":
                 return self._json(catalogo.listar_hosts())
