@@ -19,7 +19,8 @@ function acao(item) {
 
 function linha(item) {
   const quando = Math.max(...item.novos.map((n) => n.quando));
-  const destino = item.pasta ? `#/manga/${encodeURIComponent(item.pasta)}` : "#/mangadex";
+  const destino = item.pasta ? `#/manga/${encodeURIComponent(item.pasta)}`
+    : `#/obra/mangadex/${encodeURIComponent(item.chave.replace(/^md:/, ""))}`;
   const qtd = item.novos.length === 1 ? "1 capítulo novo" : `${item.novos.length} capítulos novos`;
   return `<div class="linha">${capa(item)}
     <div class="meio">

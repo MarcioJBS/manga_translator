@@ -119,7 +119,6 @@ export const api = {
   historicoMangaDex: (sincronizar = false, params = {}) =>
     pedir(comConsulta("/api/mangadex/historico", { sincronizar: sincronizar ? 1 : "", ...params })),
   seguidos: (atualizar = false) => pedir(`/api/mangadex/seguidos${atualizar ? "?atualizar=1" : ""}`),
-  paginaSeguidos: (params) => pedir(comConsulta("/api/mangadex/seguidos", params)),
   downloads: () => pedir("/api/downloads"),
   download: (id) => pedir(`/api/downloads/${encodeURIComponent(id)}`),
   async acaoDownload(id, acao) {   // acao: reiniciar, pausar ou remover
@@ -177,15 +176,6 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Tobi": "1" },
       body: JSON.stringify({ chave }),
-    });
-    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
-    return resposta.json();
-  },
-  async baixar(id) {
-    const resposta = await fetch("/api/mangadex/baixar", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Tobi": "1" },
-      body: JSON.stringify({ id }),
     });
     if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
     return resposta.json();

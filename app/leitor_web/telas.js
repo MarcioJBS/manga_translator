@@ -210,7 +210,7 @@ function historicoMangaDexHtml(md) {
   return (md.sincronizando ? `<p class="sub-tela" role="status">Sincronizando em segundo plano…</p>` : "")
     + (md.erro ? `<p class="vazio">${esc(md.erro)}</p>` : "")
     + (linhasMd ? `<div class="linhas">${linhasMd}</div>${htmlPaginas("historico", md)}`
-      : `<p class="vazio">Nada ainda. Conecte a conta em “Seguidos no MangaDex” e o histórico é salvo aqui.</p>`);
+      : `<p class="vazio">Nada ainda no histórico da sua conta do MangaDex.</p>`);
 }
 
 const CONSULTA_MS = 2000;     // enquanto sincroniza na fila, relê o resultado

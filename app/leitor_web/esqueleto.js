@@ -32,7 +32,6 @@ const esqueletoConquistas = () => carregando(`${bloco("sk-nivel")}${titulo}
 const TELAS = {
   inicio: () => titulo + esqueletoGrade(),
   biblioteca: () => titulo + esqueletoGrade(),
-  mangadex: () => titulo + esqueletoGrade(),
   hosts: () => titulo + esqueletoGrade(),
   historico: () => titulo + esqueletoLinhas(),
   novidades: () => titulo + esqueletoLinhas(),

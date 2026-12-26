@@ -9,7 +9,6 @@ import { debounce } from "./debounce.js";
 import { esqueletoTela } from "./esqueleto.js";
 import { ligarPaginas } from "./paginas.js";
 import { esquecerTelas, ligarBiblioteca, ligarManga, telaBiblioteca, telaHistorico, telaManga } from "./telas.js";
-import { ligarMangaDex, telaMangaDex } from "./mangadex.js";
 import { ligarFiltros, telaConquistas } from "./extras.js";
 import { ligarDownload, ligarDownloads, telaDownload, telaDownloads } from "./downloads.js";
 import { ligarHosts, telaHosts } from "./hosts.js";
@@ -109,21 +108,6 @@ async function mostrar() {
         esquecerTelas();
         limparSugestoes();
         await desenhar();
-      };
-      await desenhar();
-    } else if (nome === "mangadex") {
-      const desenhar = async (atualizar = false) => {
-        if (atualizar) mostrarEsqueleto(nome);
-        try {
-          if (pintar(await telaMangaDex(filtro, atualizar))) {
-            ligarMangaDex(conteudo, desenhar);
-            ligarPaginas(conteudo, mostrar);
-          }
-        } catch (erro) {
-          if (!atualizar) throw erro;
-          console.error(erro);
-          if (meu === vez) mostrar();   // tira o skeleton: relê a cópia salva ou mostra o erro
-        }
       };
       await desenhar();
     } else if (nome === "downloads") {
