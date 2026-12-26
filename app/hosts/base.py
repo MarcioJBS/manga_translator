@@ -42,6 +42,7 @@ class Obra:
     titulo: str
     capa: str = ""
     tipo: str = ""     # Mangá, Manhwa, Novel...
+    base: str = ""     # título que dá nome à pasta, quando o mostrado é outro
 
 
 @dataclass(frozen=True)
@@ -61,6 +62,7 @@ class Detalhe:
     status: str = ""
     capitulos: list[Capitulo] = field(default_factory=list)   # do primeiro para o último
     chaves: dict[str, str] = field(default_factory=dict)      # gênero -> o que listar_genero entende
+    base: str = ""                                            # como em Obra
 
 
 def chaves_dos_links(links, padrao: re.Pattern) -> dict[str, str]:

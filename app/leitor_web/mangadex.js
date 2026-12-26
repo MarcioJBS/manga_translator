@@ -30,8 +30,8 @@ function cartao(m) {
     acao = `<button class="botao primario mini" data-baixar="${esc(m.mangadex_id)}">Baixar</button>`;
   }
   return `<div class="cartao">
-    <a class="capa" href="https://mangadex.org/title/${esc(m.mangadex_id)}" target="_blank" rel="noopener"
-      title="Abrir no MangaDex">${m.capa_url
+    <a class="capa" href="${m.local ? `#/manga/${encodeURIComponent(m.local)}`
+    : `#/obra/mangadex/${encodeURIComponent(m.mangadex_id)}`}" title="Abrir">${m.capa_url
         ? `<img src="${esc(m.capa_url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</a>
     <div class="titulo">${esc(m.titulo)}</div>
     <div class="sub">${esc(m.leitura || "Sem status")}${m.status ? ` · ${esc(m.status)}` : ""}</div>

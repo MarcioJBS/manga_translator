@@ -1,7 +1,9 @@
 // Início: escolhe um site, vê o que saiu por último ou busca pelo nome, e baixa a obra.
+import { gruposSeguidos } from "./aparencia.js";
 import { api, esc } from "./dados.js";
 import { debounce } from "./debounce.js";
 import { esqueletoGrade } from "./esqueleto.js";
+import { filtrosAtuais, ligarFiltro, quantosFiltros } from "./filtro.js";
 
 let hostAtual = "";
 let termo = "";
@@ -13,7 +15,9 @@ let pedido = 0;   // só o pedido mais recente desenha o resultado
 export async function telaHosts() {
   const hosts = await api.hosts();
   if (!hosts.some((h) => h.codigo === hostAtual)) hostAtual = hosts[0]?.codigo || "";
-  const opcoes = hosts.map((h) =>
+  const meus = gruposSeguidos();   // os grupos que você segue vêm primeiro
+  const ordenados = [...hosts].sort((a, b) => meus.includes(b.codigo) - meus.includes(a.codigo));
+  const opcoes = ordenados.map((h) =>
     `<button type="button" class="${h.codigo === hostAtual ? "ligado" : ""}" data-host="${esc(h.codigo)}">${esc(h.nome)}</button>`)
     .join("");
   const nome = hosts.find((h) => h.codigo === hostAtual)?.nome || "";
@@ -26,9 +30,15 @@ export async function telaHosts() {
       <input class="campo" id="busca-host" type="search" value="${esc(termo)}" autocomplete="off"
         placeholder="Buscar no ${esc(nome)}…" aria-label="Buscar no ${esc(nome)}">
       <button type="submit" class="botao primario">Buscar</button>
+      <button type="button" class="botao contorno" id="abrir-filtro" aria-expanded="false"
+        aria-controls="painel-filtro">${rotuloFiltro()}</button>
     </form>
+    <div class="painel-filtro" id="painel-filtro" hidden></div>
     <div id="resultado-host" aria-live="polite"></div>`;
 }
+
+const rotuloFiltro = () => `Filtro${quantosFiltros() ? ` (${quantosFiltros()})` : ""}`;
+const filtrosDoHost = () => (hostAtual === "mangadex" ? filtrosAtuais() : {});
 
 export function acao(obra, botao = "primario mini") {
   if (obra.local) return `<a class="botao contorno mini" href="#/manga/${encodeURIComponent(obra.local)}">Abrir</a>`;
@@ -72,7 +82,7 @@ async function carregar(alvo) {
   alvo.innerHTML = esqueletoGrade();
   let dados;
   try {
-    dados = await api.catalogo(hostAtual, pagina, termo);
+    dados = await api.catalogo(hostAtual, pagina, termo, filtrosDoHost());
   } catch (erro) {
     console.error(erro);
     dados = { obras: [], erro: "O Tobi Manga's não respondeu. Ele ainda está aberto?" };
@@ -134,8 +144,30 @@ export function ligarHosts(raiz) {
     campo.placeholder = `Buscar no ${b.textContent}…`;
     campo.setAttribute("aria-label", `Buscar no ${b.textContent}`);
     abrirMenu(false);
+    painel.hidden = true;
+    botaoFiltro.setAttribute("aria-expanded", "false");
     carregar(alvo);
   }));
+  const painel = raiz.querySelector("#painel-filtro");
+  const botaoFiltro = raiz.querySelector("#abrir-filtro");
+  const aplicar = () => {
+    painel.hidden = true;
+    botaoFiltro.setAttribute("aria-expanded", "false");
+    botaoFiltro.textContent = rotuloFiltro();
+    pagina = 1;
+    carregar(alvo);
+  };
+  botaoFiltro.addEventListener("click", () => {
+    painel.hidden = !painel.hidden;
+    botaoFiltro.setAttribute("aria-expanded", String(!painel.hidden));
+    if (painel.hidden) return;
+    if (hostAtual !== "mangadex") {   // os filtros são os da busca avançada do MangaDex
+      raiz.querySelector('[data-host="mangadex"]')?.click();
+      painel.hidden = false;
+      botaoFiltro.setAttribute("aria-expanded", "true");
+    }
+    ligarFiltro(painel, aplicar);
+  });
   raiz.querySelector("#form-host").addEventListener("submit", (evento) => {
     evento.preventDefault();
     aoDigitar.cancelar();   // Enter busca na hora

@@ -76,6 +76,19 @@ const cacheManga = new Map();
 
 export const api = {
   mangas: listaDeMangas,
+  conta: () => pedir("/api/conta"),
+  preferencias: () => pedir("/api/preferencias"),
+  tagsMangaDex: () => pedir("/api/mangadex/tags"),
+  async enviar(rota, corpo) {   // pedidos que mudam algo na conta ou nas configurações
+    const resposta = await fetch(rota, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Tobi": "1" },
+      body: JSON.stringify(corpo),
+    });
+    if (!resposta.ok) throw new Error(`Servidor respondeu ${resposta.status}`);
+    emAndamento.clear();
+    return resposta.json();
+  },
   todosMangas: () => pedir("/api/mangas?todos=1"),   // inclui os ocultos
   ocultos: () => pedir("/api/ocultos"),
   async ocultar(id, oculto) {
@@ -136,8 +149,8 @@ export const api = {
   },
   hosts: () => pedir("/api/hosts"),
   visiveis: (obra, titulo) => pedir(comConsulta("/api/visiveis", { obra, titulo })),
-  catalogo: (host, pagina, busca) =>
-    pedir(`/api/hosts/${encodeURIComponent(host)}?pagina=${pagina}&busca=${encodeURIComponent(busca)}`),
+  catalogo: (host, pagina, busca, filtros = {}) =>
+    pedir(comConsulta(`/api/hosts/${encodeURIComponent(host)}`, { pagina, busca, ...filtros })),
   obraDoHost: (host, id) =>
     pedir(`/api/obra-host/${encodeURIComponent(host)}?id=${encodeURIComponent(id)}`),
   generoDoHost: (host, chave, pagina) =>

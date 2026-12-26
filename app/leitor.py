@@ -27,6 +27,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
 import catalogo
+import conta_api
 import cdn
 import fila_downloads as filas
 from hosts import HOSTS
@@ -66,6 +67,8 @@ _ROTAS_POST = ("/api/mangadex/baixar", "/api/downloads", "/api/novidades/verific
                "/api/hosts/baixar", "/api/ocultos")
 CABECALHO_APP = "X-Tobi"            # pedidos que mudam algo precisam dele (barra outros sites)
 CORPO_MAXIMO = 32_768               # a lista de capítulos a traduzir é o maior pedido
+HOSTS_LOCAIS = ("127.0.0.1", "localhost", "::1")
+_FILTROS_LISTA = ("status", "demografia", "idiomas", "classificacao", "tags", "excluir")
 
 log = logging.getLogger("leitor")
 CONTA = ContaMangaDex()
@@ -368,6 +371,13 @@ def adiantar_paginas(arquivo: Path) -> None:
             versao_leve(proxima, PAGINAS, miniaturas.pagina)
 
 
+def _filtros(consulta: dict) -> dict:
+    """Os campos da busca avançada que vieram no endereço."""
+    filtros = {nome: consulta[nome] for nome in _FILTROS_LISTA if nome in consulta}
+    filtros.update({nome: consulta[nome][0] for nome in ("ordem", "ano") if nome in consulta})
+    return filtros
+
+
 def _inteiro(consulta: dict, nome: str) -> int:
     """Número da consulta; -1 (que não existe em lugar nenhum) quando falta ou não é número."""
     valor = consulta.get(nome, [""])[0]
@@ -420,6 +430,10 @@ class Leitor(SimpleHTTPRequestHandler):
                                   else listar_mangas(consulta.get("todos") == ["1"]))
             if rota == "/api/ocultos":
                 return self._json(mangas_para_ocultar())
+            if rota in conta_api.ROTAS_GET:
+                if not self._de_casa():
+                    return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
+                return self._json(conta_api.consultar(rota, self._sessao()))
             if rota == "/api/hosts":
                 return self._json(catalogo.listar_hosts())
             if rota == "/api/visiveis":
@@ -442,7 +456,7 @@ class Leitor(SimpleHTTPRequestHandler):
                 pagina = consulta.get("pagina", ["1"])[0]
                 return self._json(catalogo.buscar(rota[len("/api/hosts/"):],
                                                   int(pagina) if pagina.isdecimal() else 1,
-                                                  consulta.get("busca", [""])[0]))
+                                                  consulta.get("busca", [""])[0], _filtros(consulta)))
             if rota.startswith("/api/manga/"):
                 manga = manga_seguro(rota[len("/api/manga/"):])
                 if manga is None:
@@ -484,9 +498,10 @@ class Leitor(SimpleHTTPRequestHandler):
     def do_POST(self):
         rota = unquote(urlparse(self.path).path)
         acao = _ACAO_DOWNLOAD.match(rota)
-        if rota not in _ROTAS_POST and not acao:
+        da_conta = rota in conta_api.ROTAS_POST
+        if rota not in _ROTAS_POST and not acao and not da_conta:
             return self.send_error(HTTPStatus.NOT_FOUND)
-        if self.headers.get(CABECALHO_APP) != "1":
+        if self.headers.get(CABECALHO_APP) != "1" or not self._de_casa():
             return self.send_error(HTTPStatus.FORBIDDEN, "Pedido de fora do app")
         if acao:
             executar = {"reiniciar": filas.reiniciar, "pausar": filas.pausar, "remover": filas.remover}
@@ -500,6 +515,9 @@ class Leitor(SimpleHTTPRequestHandler):
             corpo = {}
         if not isinstance(corpo, dict):
             corpo = {}
+        if da_conta:
+            dados, novo = conta_api.executar(rota, corpo, self._sessao())
+            return self._json(dados, {} if novo is None else {"Set-Cookie": conta_api.cookie(novo)})
         if rota == "/api/ocultos":
             manga_id, oculto = corpo.get("id"), corpo.get("oculto")
             manga = manga_seguro(manga_id) if isinstance(manga_id, str) else None
@@ -530,10 +548,17 @@ class Leitor(SimpleHTTPRequestHandler):
             return self.send_error(HTTPStatus.BAD_REQUEST, "id invalido")
         return self._json(filas.iniciar(manga_id, "auto"))
 
-    def _json(self, dados) -> None:
+    def _de_casa(self) -> bool:
+        """Recusa nomes de outros sites apontados para este computador (DNS rebinding)."""
+        return urlparse(f"//{self.headers.get('Host', '')}").hostname in HOSTS_LOCAIS
+
+    def _sessao(self) -> str | None:
+        return conta_api.codigo_do_cookie(self.headers.get("Cookie"))
+
+    def _json(self, dados, extras: dict | None = None) -> None:
         corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
         corpo, compressao = self._comprimir(corpo)
-        self._enviar(corpo, "application/json; charset=utf-8", {**compressao, "Cache-Control": "no-store"})
+        self._enviar(corpo, "application/json; charset=utf-8", {**compressao, **(extras or {}), "Cache-Control": "no-store"})
 
     def _texto(self, corpo: bytes, tipo: str) -> None:
         """HTML, JS e CSS: comprimidos, e com ETag para o navegador não baixar de novo."""

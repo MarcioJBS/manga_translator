@@ -26,6 +26,10 @@ _cadencias: dict[Host, Cadencia] = {}   # só para o CDN; o site usa o limite do
 _FALHAS = (ErroHost, AttributeError, KeyError, TypeError, ValueError)
 
 
+def esquecer() -> None:
+    _paginas.clear()
+
+
 def _abrir(codigo: str, obra_id: str, indice: int):
     host, d = catalogo.abrir(codigo, obra_id)
     if not 0 <= indice < len(d.capitulos):

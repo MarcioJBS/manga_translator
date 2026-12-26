@@ -1,4 +1,8 @@
 // Rotas pelo endereço (#/...): Início (hosts), Biblioteca, Histórico, mangá e leitor.
+import "./aparencia.js";
+import { ligarEntrar, ligarGrupos, ligarListas, ligarMenuUsuario, ligarPerfil, ligarSeguidos,
+  telaEntrar, telaGrupos, telaListas, telaPerfil, telaSeguidos } from "./conta.js";
+import { ligarConfig, telaConfig } from "./configuracoes.js";
 import { api, esc } from "./dados.js";
 import { abrirLeitor, abrirLeitorSite, fecharLeitor } from "./ler.js";
 import { debounce } from "./debounce.js";
@@ -28,6 +32,10 @@ function marcarMenu(nome) {
   document.body.classList.remove("menu-aberto");
 }
 
+const DA_CONTA = {
+  entrar: [telaEntrar, ligarEntrar], perfil: [telaPerfil, ligarPerfil], seguidos: [telaSeguidos, ligarSeguidos],
+  listas: [telaListas, ligarListas], grupos: [telaGrupos, ligarGrupos], config: [telaConfig, ligarConfig],
+};
 const ESPERA_BUSCA_MS = 300;
 const SUGESTOES_MINIMO = 2;        // letras para começar a sugerir
 const SUGESTOES_MAXIMO = 8;
@@ -71,7 +79,8 @@ async function mostrar() {
   marcarMenu(nome === "hosts" || doSite ? "inicio" : nome);
   document.getElementById("voltar").hidden = !doSite;
     const filtro = busca.value.trim();
-    busca.hidden = ["inicio", "hosts", "obra", "genero"].includes(nome);   // o Início tem a própria busca (consulta o site)
+    // o Início tem a própria busca (consulta o site); as telas da conta não buscam nada
+    busca.hidden = ["inicio", "hosts", "obra", "genero", "entrar", "perfil", "listas", "grupos", "config"].includes(nome);
     if (rota !== rotaDesenhada) {
       relogioEsqueleto = setTimeout(() => mostrarEsqueleto(nome), ATRASO_ESQUELETO_MS);
     }
@@ -136,6 +145,12 @@ async function mostrar() {
         esquecerTelas();
         limparSugestoes();   // uma sugestão antiga mostraria o título recém-ocultado
         await desenhar();
+      };
+      await desenhar();
+    } else if (DA_CONTA[nome]) {
+      const [tela, ligar] = DA_CONTA[nome];
+      const desenhar = async () => {
+        if (pintar(await tela(nome === "config" ? args[0] : filtro))) ligar(conteudo, desenhar);
       };
       await desenhar();
     } else if (nome === "conquistas") {
@@ -249,4 +264,5 @@ document.addEventListener("visibilitychange", () => {
 
 window.addEventListener("hashchange", mostrar);
 mostrar();
+ligarMenuUsuario(mostrar);
 acompanharNovidades();

@@ -37,18 +37,20 @@ def _capa(host: Host, endereco: str) -> str:
 def _cartao(host: Host, codigo: str, obra: Obra) -> dict:
     # o MangaDex é baixado pelo baixar_serie.py, que dá outro nome à pasta e usa só o UUID na fila
     mangadex = codigo == "mangadex"
-    pasta = safe_name(obra.titulo) if mangadex else nome_de_pasta(obra.titulo)
+    pasta = safe_name(obra.base or obra.titulo) if mangadex else nome_de_pasta(obra.titulo)
     return {"id": obra.id, "titulo": obra.titulo, "tipo": obra.tipo, "capa": _capa(host, obra.capa),
             "local": pasta if (BIBLIOTECA / pasta).is_dir() else None,
             "na_fila": filas.na_fila(obra.id if mangadex else f"{codigo}~{obra.id}")}
 
 
 def _oculta(codigo: str, obra: Obra, escondidos: ocultos.Escondidos) -> bool:
-    return (nome_de_pasta(obra.titulo) in escondidos.pastas or f"{codigo}~{obra.id}" in escondidos.downloads
-            or (codigo == "mangadex" and obra.id in escondidos.mangadex) or escondidos.tem_titulo(obra.titulo))
+    titulos = {obra.titulo, obra.base or obra.titulo}   # o mostrado e o que dá nome à pasta
+    return (any(nome_de_pasta(t) in escondidos.pastas or escondidos.tem_titulo(t) for t in titulos)
+            or f"{codigo}~{obra.id}" in escondidos.downloads
+            or (codigo == "mangadex" and obra.id in escondidos.mangadex))
 
 
-def buscar(codigo: str, pagina: int = 1, busca: str = "") -> dict:
+def buscar(codigo: str, pagina: int = 1, busca: str = "", filtros: dict | None = None) -> dict:
     """Uma página do catálogo (ou da busca) do host. Falha do site vira mensagem em "erro"."""
     pagina = min(max(pagina, 1), PAGINA_MAXIMA)
     vazio = {"obras": [], "pagina": pagina}
@@ -56,7 +58,9 @@ def buscar(codigo: str, pagina: int = 1, busca: str = "") -> dict:
     if host is None:
         return {**vazio, "erro": f"Host desconhecido: {codigo}"}
     try:
-        obras = host.listar(pagina, busca.strip()[:BUSCA_MAXIMA])
+        termo = busca.strip()[:BUSCA_MAXIMA]
+        obras = (host.filtrar(pagina, termo, filtros) if filtros and hasattr(host, "filtrar")
+                 else host.listar(pagina, termo))
         escondidos = ocultos.escondidos(BIBLIOTECA)
         cartoes = [_cartao(host, codigo, o) for o in obras
                    if not eh_adulto(o.titulo) and not _oculta(codigo, o, escondidos)]
@@ -91,6 +95,11 @@ def lembrar(guardados: dict, chave, maximo: int, buscar_no_site):
     return valor
 
 
+def esquecer() -> None:
+    """As Configurações mudaram: as obras guardadas têm os capítulos e os títulos de antes."""
+    _detalhes.clear()
+
+
 def abrir(codigo: str, obra_id: str) -> tuple[Host, Detalhe]:
     """A obra no host, já conferida (endereço, conteúdo adulto, ocultos). Falha vira ErroHost."""
     host = HOSTS.get(codigo)
@@ -101,7 +110,7 @@ def abrir(codigo: str, obra_id: str) -> tuple[Host, Detalhe]:
     with _travas.setdefault(host, threading.Lock()):
         d = lembrar(_detalhes, (host, obra_id), _MAX_GUARDADAS, lambda: host.detalhes(obra_id))
     # conferido a cada pedido: a obra pode ter sido ocultada depois de guardada
-    obra = Obra(id=obra_id, titulo=d.titulo, capa=d.capa)
+    obra = Obra(id=obra_id, titulo=d.titulo, capa=d.capa, base=d.base)
     if eh_adulto(d.titulo, *d.tags) or _oculta(codigo, obra, ocultos.escondidos(BIBLIOTECA)):
         raise ErroHost("Essa obra não está disponível.")
     return host, d
@@ -111,7 +120,7 @@ def detalhes(codigo: str, obra_id: str) -> dict:
     """A página de uma obra do host: dados e nomes dos capítulos. Falha vira mensagem em "erro"."""
     try:
         host, d = abrir(codigo, obra_id)
-        obra = Obra(id=obra_id, titulo=d.titulo, capa=d.capa)
+        obra = Obra(id=obra_id, titulo=d.titulo, capa=d.capa, base=d.base)
         return {**_cartao(host, codigo, obra), "host": host.nome, "descricao": d.descricao,
                 "tags": [{"nome": t, "chave": d.chaves.get(t, "")} for t in d.tags],
                 "status": STATUS_PT.get(d.status.lower(), d.status),

@@ -21,7 +21,7 @@ function progressoTraducao(m) {
   return { total, feitas, pct: total ? Math.round((100 * feitas) / total) : 0 };
 }
 
-function cartao(m) {
+export function cartao(m) {
   const p = progressoTraducao(m);
   const caps = m.capitulos.filter((c) => c.traduzidas > 0).length;
   return `<div class="cartao">
@@ -39,7 +39,7 @@ function cartao(m) {
 }
 
 // Obra de site guardada numa lista: abre a página dela no site.
-function cartaoSite(s) {
+export function cartaoSite(s) {
   return `<div class="cartao">
     <a class="cartao-link" href="${linkSite(s.id)}">
       <div class="capa">${s.capa ? `<img src="${esc(s.capa)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</div>
@@ -192,8 +192,8 @@ function linhasMangaDex(itens) {
   return [...porManga.values()]
     .map((h) => {
       const { local } = h;
-      const link = local ? linkObra(local) : `https://mangadex.org/title/${esc(h.manga_id)}`;
-      return `<a class="linha" href="${link}" ${local ? "" : 'target="_blank" rel="noopener"'}>
+      const link = local ? linkObra(local) : `#/obra/mangadex/${encodeURIComponent(h.manga_id)}`;
+      return `<a class="linha" href="${link}">
         ${h.capa_url ? `<img src="${esc(h.capa_url)}" alt="" loading="lazy">` : ""}
         <div class="meio">
           <div class="titulo">${esc(h.manga_titulo || "Mangá removido do MangaDex")}</div>

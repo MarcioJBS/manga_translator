@@ -72,13 +72,13 @@ export async function htmlRecomendacoes(m) {
   const idsLocais = new Set(locais.map((o) => o.mdId).filter(Boolean).concat(m.mangadex_id || []));
   const remotos = seguidos.filter((s) => !idsLocais.has(s.mangadex_id))
     .map((s) => ({ titulo: s.titulo, capa: s.capa_url, tags: s.tags || [], onde: "Seguido no MangaDex",
-                   link: `https://mangadex.org/title/${encodeURIComponent(s.mangadex_id)}`, externo: true }));
+                   link: `#/obra/mangadex/${encodeURIComponent(s.mangadex_id)}` }));
   const lista = [...locais, ...remotos]
     .map((o) => ({ ...o, nota: parecenca(m.tags, o.tags), comuns: o.tags.filter((t) => m.tags.includes(t)) }))
     .filter((o) => o.nota > 0).sort((a, b) => b.nota - a.nota).slice(0, 6);
   if (!lista.length) return "";
   return `<h2 class="secao">Parecidos</h2><div class="grade">${lista.map((o) => `
-    <a class="cartao" href="${o.link}" ${o.externo ? 'target="_blank" rel="noopener"' : ""}>
+    <a class="cartao" href="${o.link}">
       <div class="capa">${o.capa ? `<img src="${esc(o.capa)}" alt="" loading="lazy">` : ""}</div>
       <div class="titulo">${esc(o.titulo)}</div>
       <div class="sub">${esc(o.onde)} · <span class="num">${Math.round(o.nota * 100)}%</span> parecido</div>

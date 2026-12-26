@@ -1,5 +1,6 @@
 // Aba Novidades: capítulos novos em português (dos mangás baixados e dos seguidos no MangaDex),
 // o contador ao lado de "Novidades" no menu e o aviso do Windows quando aparece algo novo.
+import { aparencia } from "./aparencia.js";
 import { api, avisadas, esc, haQuanto, urlCapa } from "./dados.js";
 
 const CONSULTA_MS = 60 * 1000;   // o contador relê o resultado salvo (local, sem internet)
@@ -121,7 +122,7 @@ function avisar(d) {
   const assinaturas = d.itens.flatMap((i) => i.novos.map((n) => `${i.chave}#${n.numero}`));
   const ineditos = d.itens.filter((i) => i.novos.some((n) => !ja.has(`${i.chave}#${n.numero}`)));
   avisadas.gravar(assinaturas);   // guarda só o que ainda está na lista
-  if (!ineditos.length || !("Notification" in window) || Notification.permission !== "granted") return;
+  if (!ineditos.length || !aparencia().avisos || !("Notification" in window) || Notification.permission !== "granted") return;
   const corpo = ineditos.length === 1
     ? `${ineditos[0].titulo}: capítulo ${numeros(ineditos[0].novos)}`
     : `${ineditos.length} mangás com capítulos novos: ${ineditos.map((i) => i.titulo).join(", ")}`;
